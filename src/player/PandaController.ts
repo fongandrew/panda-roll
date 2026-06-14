@@ -61,7 +61,7 @@ export class PandaController {
   private respawnTimer = 0;
   private wasGrounded = true;
   private airTime = 0;
-  private lastSafePos = new THREE.Vector3();
+  private lastSafeT = 0;
   private lastSurfaceId = '';
   private finished = false;
 
@@ -89,7 +89,7 @@ export class PandaController {
       .setRestitution(0.2);
     this.collider = physics.world.createCollider(colDesc, this.body);
 
-    this.lastSafePos.copy(startPos);
+    this.lastSafeT = 0;
     this.state = {
       pos: startPos.clone(),
       quat: new THREE.Quaternion(),
@@ -110,7 +110,7 @@ export class PandaController {
     const start = this.world.startFrame();
     const p = start.pos.clone().addScaledVector(start.up, BALL_RADIUS + 0.2);
     this.teleport(p);
-    this.lastSafePos.copy(p);
+    this.lastSafeT = 0;
     this.finished = false;
     this.respawnTimer = 0;
     this.airTime = 0;
@@ -125,14 +125,12 @@ export class PandaController {
   }
 
   private respawn(): void {
-    const proj = this.world.respawnFor(this.state.t);
-    // Prefer the last safe grounded spot if it is reasonably recent/on-track.
-    const target = this.lastSafePos.lengthSq() > 0 ? this.lastSafePos.clone() : proj.pos;
-    target.addScaledVector(WORLD_UP, 0.5);
-    this.teleport(target);
+    // Centerline respawn (middle of the track); far side of any chasm fallen into.
+    const r = this.world.respawnFor(this.state.t, this.lastSafeT);
+    this.teleport(r.pos);
     this.respawnTimer = RESPAWN_TIME;
     this.scoring.breakCombo();
-    this.events.onFall(target.clone());
+    this.events.onFall(r.pos.clone());
   }
 
   private isGrounded(pos: THREE.Vector3, up: THREE.Vector3): boolean {
@@ -272,11 +270,20 @@ export class PandaController {
     this.wasGrounded = grounded;
 
     // --- Off-track / fall reset (§5) ---------------------------------------
-    if (!this.finished && (proj.height < -KILL_DROP || Math.abs(proj.lateralNorm) > 2.2)) {
+    // A fall = dropping well below the surface (off a cliff or into a chasm).
+    // The raised grassy sides keep you on everywhere else, so lateral alone
+    // never triggers a reset (rolling up a hill is fine).
+    if (!this.finished && (proj.height < -KILL_DROP || Math.abs(proj.lateralNorm) > 3.2)) {
       this.respawn();
-    } else if (grounded && Math.abs(proj.lateralNorm) < 1.0 && !respawning) {
-      // Record a safe respawn anchor whenever we're solidly on the track.
-      this.lastSafePos.copy(proj.surfacePoint).addScaledVector(frame.up, BALL_RADIUS + 0.2);
+    } else if (
+      grounded &&
+      Math.abs(proj.lateralNorm) < 0.85 &&
+      proj.height > -1.5 &&
+      !respawning &&
+      !this.world.isOverGap(proj.t)
+    ) {
+      // Remember the last solidly-centered, on-track progress to respawn at.
+      this.lastSafeT = proj.t;
     }
 
     // --- Finish ------------------------------------------------------------

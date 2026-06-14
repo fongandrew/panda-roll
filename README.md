@@ -48,8 +48,13 @@ is active. Plays in **landscape**; a rotate-device gate shows in portrait.
   quick successive pickups and resets on a miss or a fall (`scoring/Scoring.ts`).
 - **Collectibles:** fruit (common) → Chinese food (riskier) → coins → red
   envelope jackpot, contactless-on-touch.
-- **Off-track reset:** falling resets the panda to the last safe point with a
-  brief dazed beat — it costs time and breaks the combo, but never ends the run.
+- **Forgiving valley:** grassy bamboo hills rise on both sides and keep you on
+  the track. Falling is rare and deliberate — only a couple of open cliffs and
+  one chasm to jump.
+- **Off-track reset:** falling resets the panda to the **center** of the track
+  (so you don't immediately fall off again), and to the **far side** of a chasm
+  you fell into — with a brief dazed beat. It costs time and breaks the combo,
+  but never ends the run.
 - **Feel:** squash & stretch, speed lines + camera pullback + dust trail,
   rumble that tracks speed, panda expressions (scream at top speed, dazed on a
   fall), pickup pops, and finish-line confetti + score count-up.
@@ -84,8 +89,9 @@ Levels are pure data (`levels/types.ts`): centerline control points, per-point
 half-widths and banks, surface zones, collectible/obstacle/bounce-pad/ramp
 placements, checkpoint count, and `parTime`. The generic `World` runner builds
 everything from a `LevelData` object, so adding a course is data-only — no engine
-changes. `levels/level1.ts` is the v1 course (one winding ~30s descent with a
-fast-ice / collectible-grass **branch**).
+changes. `levels/level1.ts` is the v1 course (one winding ~30s valley descent
+with side hills, a boost-lane vs. collectible-line **branch**, two open-cliff
+fall spots, and one chasm to jump).
 
 ## Tuning knobs
 

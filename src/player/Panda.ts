@@ -27,7 +27,8 @@ export class Panda {
 
   constructor() {
     this.root.add(this.shell);
-    this.root.add(this.face);
+    // The face is part of the body, so it tumbles as the ball rolls.
+    this.shell.add(this.face);
 
     const R = BALL_RADIUS;
     const white = new THREE.MeshStandardMaterial({ color: 0xf3f3f0, roughness: 0.7 });
@@ -115,15 +116,8 @@ export class Panda {
     this.squashVel.set(0, 0, 0);
   }
 
-  update(dt: number, speed01: number, cameraPos: THREE.Vector3): void {
+  update(dt: number, speed01: number): void {
     if (this.dazeTime > 0) this.dazeTime -= dt;
-
-    // Billboard the face toward the camera, sitting on the ball surface.
-    const dir = cameraPos.clone().sub(this.root.position);
-    dir.y = Math.max(dir.y, 0.2 * dir.length()); // bias slightly upward
-    dir.normalize();
-    const target = this.root.position.clone().add(dir);
-    this.face.lookAt(target);
 
     // Expression.
     let pupilScale = 1;

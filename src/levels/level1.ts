@@ -1,14 +1,18 @@
 import type {
   CollectiblePlacement,
+  Gap,
   LevelData,
   ObstaclePlacement,
+  OpenEdge,
   Vec3Lit,
 } from './types';
 
 // "Bamboo Descent" — the v1 course (§5/§11). Authored entirely as data and
 // consumed by the generic runner in World/TrackBuilder. A winding, net-downhill
-// kart-style track with S-curves, a widened risk/reward branch, ramps, and a
-// steepening final plunge so the pace rises toward the finish (§2).
+// kart-style track that runs along a valley floor: grassy bamboo hills rise on
+// both sides and keep you on the track, so falling is rare and deliberate —
+// just a couple of open cliffs and one chasm to jump. The pace rises toward the
+// finish via a steepening grade (§2).
 
 const N = 22;
 const controlPoints: Vec3Lit[] = [];
@@ -26,8 +30,8 @@ const banks: number[] = [];
 
     // Widen through the branch section, pinch the late switchback.
     let hw = 6.5;
-    if (p > 0.42 && p < 0.64) hw = 11.5; // branch: room for two lanes
-    else if (p > 0.7 && p < 0.84) hw = 4.8; // tight switchback
+    if (p > 0.56 && p < 0.68) hw = 11; // branch: room for two lanes
+    else if (p > 0.72 && p < 0.82) hw = 4.8; // tight switchback
     else if (p > 0.9) hw = 7.5; // open finish straight
     halfWidths.push(hw);
 
@@ -45,51 +49,61 @@ const banks: number[] = [];
     const c = controlPoints[Math.min(N, i + 1)];
     const inDir = { x: b.x - a.x, z: b.z - a.z };
     const outDir = { x: c.x - b.x, z: c.z - b.z };
-    // 2D cross product (y-up) gives turn direction & sharpness.
     const cross = inDir.x * outDir.z - inDir.z * outDir.x;
     const mag = Math.hypot(inDir.x, inDir.z) * Math.hypot(outDir.x, outDir.z) || 1;
-    const turn = cross / mag; // -1..1-ish
+    const turn = cross / mag;
     banks.push(Math.max(-0.32, Math.min(0.32, -turn * 0.9)));
   }
 }
 
-// Densely scatter fruit to draw lines; weave the lateral offset (§4).
+// The single chasm to jump (a launch ramp sits just before it). Falling in
+// respawns you on the far side (§5).
+const GAP: Gap = { tStart: 0.5, tEnd: 0.515, exitT: 0.535 };
+
+// Sparse open cliffs — the only spots where the side hills don't catch you.
+const openEdges: OpenEdge[] = [
+  { side: 'right', tStart: 0.2, tEnd: 0.27 }, // tempting wide outside line
+  { side: 'left', tStart: 0.74, tEnd: 0.8 }, // on the tight switchback
+];
+
+// Densely scatter fruit to draw lines; weave the lateral offset (§4). Skip any
+// that would float over the chasm.
 const fruit: CollectiblePlacement[] = [];
 for (let i = 0; i < 46; i++) {
   const t = 0.04 + (i / 46) * 0.92;
+  if (t >= GAP.tStart - 0.02 && t <= GAP.tEnd + 0.02) continue;
   const lateral = 0.55 * Math.sin(t * Math.PI * 9 + 0.5);
   fruit.push({ t, lateral, tier: 'fruit' });
 }
 
 const collectibles: CollectiblePlacement[] = [
   ...fruit,
-  // Chinese food on riskier outer lines.
-  { t: 0.2, lateral: -0.85, tier: 'food' },
-  { t: 0.27, lateral: 0.85, tier: 'food' },
-  { t: 0.36, lateral: -0.8, tier: 'food' },
-  { t: 0.5, lateral: -0.85, tier: 'food' }, // collectible lane of the branch
-  { t: 0.54, lateral: -0.8, tier: 'food' },
-  { t: 0.58, lateral: -0.85, tier: 'food' },
-  { t: 0.76, lateral: 0.7, tier: 'food' },
+  // Chinese food on riskier outer lines (incl. near the cliffs).
+  { t: 0.23, lateral: 0.92, tier: 'food' }, // out toward the right cliff
+  { t: 0.25, lateral: 0.85, tier: 'food' },
+  { t: 0.32, lateral: -0.8, tier: 'food' },
+  { t: 0.46, lateral: -0.8, tier: 'food' }, // ice corner
+  { t: 0.62, lateral: -0.85, tier: 'food' }, // collectible side of the branch
+  { t: 0.65, lateral: -0.8, tier: 'food' },
+  { t: 0.77, lateral: 0.55, tier: 'food' }, // inside line of the switchback
   { t: 0.88, lateral: -0.7, tier: 'food' },
   // Coins: sparse, on ramps & risky lines.
-  { t: 0.31, lateral: 0.0, tier: 'coin', height: 3.2 }, // over first ramp
-  { t: 0.52, lateral: 0.85, tier: 'coin' }, // ice fast-lane of the branch
-  { t: 0.6, lateral: 0.85, tier: 'coin' },
-  { t: 0.82, lateral: 0.0, tier: 'coin', height: 3.5 }, // over big ramp
+  { t: 0.31, lateral: 0.0, tier: 'coin', height: 3.2 }, // over the first ramp
+  { t: 0.6, lateral: 0.85, tier: 'coin' }, // boost lane of the branch
+  { t: 0.64, lateral: 0.85, tier: 'coin' },
+  { t: 0.83, lateral: 0.0, tier: 'coin', height: 3.5 }, // over the big ramp
   // Red envelope jackpots — worth going out of your way for.
-  { t: 0.56, lateral: 0.92, tier: 'envelope' }, // deep in the ice lane
+  { t: 0.24, lateral: 0.98, tier: 'envelope' }, // right at the cliff edge
   { t: 0.83, lateral: 0.0, tier: 'envelope', height: 5.0 }, // top of the big ramp arc
 ];
 
 const obstacles: ObstaclePlacement[] = [
-  { t: 0.14, lateral: 0.2, type: 'rock' },
-  { t: 0.23, lateral: -0.3, type: 'log' },
-  { t: 0.4, lateral: 0.0, type: 'fence' },
-  { t: 0.47, lateral: 0.0, type: 'rock' }, // sits near the branch fork
+  { t: 0.13, lateral: 0.2, type: 'rock' },
+  { t: 0.34, lateral: -0.3, type: 'log' },
+  { t: 0.42, lateral: 0.0, type: 'fence' },
   { t: 0.68, lateral: -0.4, type: 'log' },
-  { t: 0.72, lateral: 0.5, type: 'rock' },
-  { t: 0.79, lateral: -0.2, type: 'fence' },
+  { t: 0.7, lateral: 0.4, type: 'rock' },
+  { t: 0.86, lateral: -0.2, type: 'fence' },
   { t: 0.91, lateral: 0.3, type: 'log' },
 ];
 
@@ -100,27 +114,29 @@ export const LEVEL_1: LevelData = {
   controlPoints,
   halfWidths,
   banks,
+  bankHeight: 9,
+  openEdges,
+  gaps: [GAP],
+  // Natural surfaces — mostly grass, with a few meaningful patches (not a
+  // rainbow). Each is a real line-choice: a fast stone path, a risky ice
+  // corner, a boost reward lane, sticky mud, and slippery leaves.
   surfaceZones: [
-    // Default is grass; zones override bands of the ribbon.
-    { tStart: 0.08, tEnd: 0.14, surface: 'stone' },
-    { tStart: 0.24, tEnd: 0.3, surface: 'gravel' },
-    { tStart: 0.33, tEnd: 0.4, surface: 'stone' },
-    // The branch (≈0.43–0.63): fast/risky ice+boost on the right, safe
-    // collectible-dense grass on the left (§5 branching).
-    { tStart: 0.43, tEnd: 0.63, lateralMin: 0.1, lateralMax: 1, surface: 'ice' },
-    { tStart: 0.5, tEnd: 0.6, lateralMin: 0.4, lateralMax: 1, surface: 'boost' },
-    { tStart: 0.64, tEnd: 0.68, surface: 'water' }, // scrub speed into the switchback
-    { tStart: 0.7, tEnd: 0.84, surface: 'leaves' }, // slippery tight section
-    { tStart: 0.86, tEnd: 0.94, surface: 'mud', lateralMin: -1, lateralMax: -0.2 },
+    { tStart: 0.08, tEnd: 0.16, surface: 'stone' },
+    { tStart: 0.36, tEnd: 0.42, surface: 'gravel' },
+    { tStart: 0.45, tEnd: 0.52, surface: 'ice' }, // risk corner before the jump
+    { tStart: 0.58, tEnd: 0.66, lateralMin: 0.2, lateralMax: 1, surface: 'boost' }, // branch
+    { tStart: 0.66, tEnd: 0.72, surface: 'mud' },
+    { tStart: 0.72, tEnd: 0.82, surface: 'leaves' }, // slippery switchback
     { tStart: 0.94, tEnd: 1.0, surface: 'stone' }, // finish straight
   ],
   ramps: [
     { t: 0.31, lateral: 0.0, length: 0.03, rise: 2.6, width: 0.5 },
+    { t: 0.485, lateral: 0.0, length: 0.02, rise: 3.4, width: 0.7 }, // launch over the chasm
     { t: 0.82, lateral: 0.0, length: 0.045, rise: 4.2, width: 0.6 },
   ],
   bouncePads: [
-    { t: 0.45, lateral: -0.6 },
-    { t: 0.74, lateral: 0.4 },
+    { t: 0.55, lateral: 0.0 }, // help across / out of the chasm landing
+    { t: 0.78, lateral: 0.4 },
   ],
   collectibles,
   obstacles,

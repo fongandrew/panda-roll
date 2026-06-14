@@ -4,7 +4,12 @@ import type { Physics } from '../physics/Physics';
 import type { LevelData, CollectibleTier } from '../levels/types';
 import { TrackSpline, type Frame } from './Spline';
 import { getSurface, type SurfaceId, type SurfaceMaterial } from './Surfaces';
-import { smoothstep } from '../util/math';
+import { clamp, smoothstep } from '../util/math';
+
+// Cross-section beyond the playable [-1, 1] band rises into grassy bamboo hills
+// that keep the ball on the track; only the authored open edges drop away.
+const BANK_OUTER = 2.4; // lateralNorm the side hills extend to
+const CLIFF_DROP = 38; // how far an open edge falls away
 
 export interface CollectibleInstance {
   pos: THREE.Vector3;
@@ -64,6 +69,7 @@ export class World {
     this.buildBouncePads();
     this.buildCollectibles();
     this.buildScenery();
+    this.buildGaps();
     this.buildStartFinish();
   }
 
@@ -86,6 +92,32 @@ export class World {
     return h;
   }
 
+  private isOpenEdge(t: number, side: 'left' | 'right'): boolean {
+    for (const e of this.level.openEdges) {
+      if (t < e.tStart || t > e.tEnd) continue;
+      if (e.side === 'both' || e.side === side) return true;
+    }
+    return false;
+  }
+
+  /** True when (t) is over a chasm in the floor. */
+  isOverGap(t: number): boolean {
+    for (const g of this.level.gaps) {
+      if (t >= g.tStart && t <= g.tEnd) return true;
+    }
+    return false;
+  }
+
+  /** Height of the side terrain at (t, lateralNorm) for |lateralNorm| > 1. */
+  private bankHeight(t: number, lateralNorm: number): number {
+    const a = Math.abs(lateralNorm);
+    if (a <= 1) return 0;
+    const f = clamp((a - 1) / (BANK_OUTER - 1), 0, 1);
+    const side: 'left' | 'right' = lateralNorm < 0 ? 'left' : 'right';
+    if (this.isOpenEdge(t, side)) return -CLIFF_DROP * f * f; // open cliff
+    return this.level.bankHeight * f * f; // grassy hill
+  }
+
   getSurfaceAt(t: number, lateralNorm: number): SurfaceMaterial {
     let id: SurfaceId = 'grass';
     for (const z of this.level.surfaceZones) {
@@ -100,31 +132,47 @@ export class World {
 
   private buildTrack(): void {
     const S = 480;
-    const C = 10;
+    const C = 20; // columns span -BANK_OUTER..BANK_OUTER (playable is |l|<=1)
     const positions: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
+
+    const grass = new THREE.Color(0x5fae54);
+    const hillTop = new THREE.Color(0x3c7a3a);
+    const cliff = new THREE.Color(0x6b5d4a);
 
     for (let s = 0; s < S; s++) {
       const t = s / (S - 1);
       const fr = this.spline.frameAt(t);
       for (let c = 0; c < C; c++) {
-        const lateralNorm = -1 + (2 * c) / (C - 1);
-        const h = this.rampHeight(t, lateralNorm);
+        const lateralNorm = -BANK_OUTER + (2 * BANK_OUTER * c) / (C - 1);
+        const playable = Math.abs(lateralNorm) <= 1;
+        const h = playable ? this.rampHeight(t, lateralNorm) : this.bankHeight(t, lateralNorm);
         const v = fr.pos
           .clone()
           .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
           .addScaledVector(fr.up, h);
         positions.push(v.x, v.y, v.z);
-        const surf = this.getSurfaceAt(t, lateralNorm);
-        const col = new THREE.Color(surf.color);
-        // Subtle stripe so motion/speed reads on plain surfaces.
-        const stripe = (s % 8 < 4 ? 1.0 : 0.92);
-        colors.push(col.r * stripe, col.g * stripe, col.b * stripe);
+
+        let col: THREE.Color;
+        if (playable) {
+          col = new THREE.Color(this.getSurfaceAt(t, lateralNorm).color);
+          // Subtle stripe so motion/speed reads on plain surfaces.
+          const stripe = s % 8 < 4 ? 1.0 : 0.93;
+          col.multiplyScalar(stripe);
+        } else {
+          const side: 'left' | 'right' = lateralNorm < 0 ? 'left' : 'right';
+          const f = clamp((Math.abs(lateralNorm) - 1) / (BANK_OUTER - 1), 0, 1);
+          col = this.isOpenEdge(t, side) ? cliff.clone() : grass.clone().lerp(hillTop, f);
+        }
+        colors.push(col.r, col.g, col.b);
       }
     }
 
     for (let s = 0; s < S - 1; s++) {
+      // Skip the whole cross-section across a chasm so there is a real hole.
+      const tMid = (s + 0.5) / (S - 1);
+      if (this.isOverGap(tMid)) continue;
       for (let c = 0; c < C - 1; c++) {
         const a = s * C + c;
         const b = a + 1;
@@ -172,14 +220,28 @@ export class World {
     }
   }
 
-  /** Last checkpoint at or before progress t (the respawn point, §5). */
-  respawnFor(t: number): { pos: THREE.Vector3; frame: Frame } {
-    let cp = this.checkpoints[0];
+  /**
+   * Where to drop the panda after a fall (§5). Always on the centerline (the
+   * middle of the track, so you don't immediately fall off again). If the fall
+   * happened at a chasm, respawn on the far side; otherwise at the last safe
+   * spot, never earlier than the last checkpoint passed.
+   */
+  respawnFor(fallT: number, lastSafeT: number): { pos: THREE.Vector3; frame: Frame } {
+    let t = lastSafeT;
     for (const c of this.checkpoints) {
-      if (c.t <= t + 1e-4) cp = c;
+      if (c.t <= fallT + 1e-4) t = Math.max(t, c.t);
       else break;
     }
-    return { pos: cp.pos.clone(), frame: cp.frame };
+    for (const g of this.level.gaps) {
+      if (fallT >= g.tStart - 0.02 && fallT <= g.tEnd + 0.08) {
+        t = g.exitT;
+        break;
+      }
+    }
+    t = clamp(t, 0, 1);
+    const frame = this.spline.frameAt(t);
+    const pos = frame.pos.clone().addScaledVector(frame.up, 1.6);
+    return { pos, frame };
   }
 
   startFrame(): Frame {
@@ -369,40 +431,110 @@ export class World {
   }
 
   private buildScenery(): void {
-    // Instanced bamboo clusters along both edges for depth (§10 instancing).
-    const count = 160;
-    const geo = new THREE.CylinderGeometry(0.18, 0.22, 6, 6);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6fae3f, roughness: 0.9 });
-    const inst = new THREE.InstancedMesh(geo, mat, count);
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < count; i++) {
-      const t = (i / count);
+
+    // Bamboo forest growing up the grassy side hills (skipped at open cliffs so
+    // the fall spots read as gaps). Instanced for perf (§10).
+    const bambooCount = 420;
+    const bambooGeo = new THREE.CylinderGeometry(0.16, 0.22, 6, 6);
+    const bambooMat = new THREE.MeshStandardMaterial({ color: 0x6fae3f, roughness: 0.9 });
+    const bamboo = new THREE.InstancedMesh(bambooGeo, bambooMat, bambooCount);
+    let bi = 0;
+    for (let i = 0; i < bambooCount * 2 && bi < bambooCount; i++) {
+      const t = Math.random();
+      const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
+      if (this.isOpenEdge(t, side)) continue; // leave cliffs open
       const fr = this.spline.frameAt(t);
-      const side = i % 2 === 0 ? 1 : -1;
-      const off = fr.halfWidth + 1.5 + Math.random() * 6;
+      const lateralNorm = (side === 'left' ? -1 : 1) * (1.15 + Math.random() * 1.2);
+      const h = this.bankHeight(t, lateralNorm) + 2.4;
       const p = fr.pos
         .clone()
-        .addScaledVector(fr.right, side * off)
-        .addScaledVector(fr.up, -1 + Math.random() * 2);
+        .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
+        .addScaledVector(fr.up, h);
       dummy.position.copy(p);
-      dummy.rotation.set((Math.random() - 0.5) * 0.3, Math.random() * Math.PI, (Math.random() - 0.5) * 0.3);
-      dummy.scale.setScalar(0.6 + Math.random() * 1.2);
+      dummy.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * Math.PI, (Math.random() - 0.5) * 0.2);
+      dummy.scale.setScalar(0.7 + Math.random() * 1.6);
       dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+      bamboo.setMatrixAt(bi++, dummy.matrix);
     }
-    inst.castShadow = true;
-    this.group.add(inst);
+    bamboo.count = bi;
+    bamboo.castShadow = true;
+    this.group.add(bamboo);
+
+    // A few darker conifers up top for a wooded mountain feel.
+    const treeCount = 90;
+    const treeGeo = new THREE.ConeGeometry(2.2, 7, 7);
+    const treeMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 1, flatShading: true });
+    const trees = new THREE.InstancedMesh(treeGeo, treeMat, treeCount);
+    let ti = 0;
+    for (let i = 0; i < treeCount * 2 && ti < treeCount; i++) {
+      const t = Math.random();
+      const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
+      if (this.isOpenEdge(t, side)) continue;
+      const fr = this.spline.frameAt(t);
+      const lateralNorm = (side === 'left' ? -1 : 1) * (2.0 + Math.random() * 0.8);
+      const h = this.bankHeight(t, lateralNorm) + 3;
+      const p = fr.pos
+        .clone()
+        .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
+        .addScaledVector(fr.up, h);
+      dummy.position.copy(p);
+      dummy.rotation.set(0, Math.random() * Math.PI, 0);
+      dummy.scale.setScalar(0.8 + Math.random() * 1.4);
+      dummy.updateMatrix();
+      trees.setMatrixAt(ti++, dummy.matrix);
+    }
+    trees.count = ti;
+    trees.castShadow = true;
+    this.group.add(trees);
 
     // Faint ground far below for depth (no collider; falls are handled by reset).
     const minY = Math.min(...this.level.controlPoints.map((p) => p.y));
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(2000, 2000),
+      new THREE.PlaneGeometry(4000, 4000),
       new THREE.MeshStandardMaterial({ color: 0x3c6b46, roughness: 1 }),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, minY - 40, this.level.controlPoints[Math.floor(this.level.controlPoints.length / 2)].z);
+    ground.position.set(0, minY - 60, this.level.controlPoints[Math.floor(this.level.controlPoints.length / 2)].z);
     ground.receiveShadow = true;
     this.group.add(ground);
+  }
+
+  /** River/water visuals sitting below each chasm. */
+  private buildGaps(): void {
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x3f7fb0,
+      transparent: true,
+      opacity: 0.8,
+      roughness: 0.3,
+    });
+    for (const g of this.level.gaps) {
+      const positions: number[] = [];
+      const indices: number[] = [];
+      const steps = 8;
+      const depth = 7;
+      for (let i = 0; i <= steps; i++) {
+        const t = g.tStart + (g.tEnd - g.tStart) * (i / steps);
+        const fr = this.spline.frameAt(t);
+        for (const ln of [-BANK_OUTER, BANK_OUTER]) {
+          const v = fr.pos
+            .clone()
+            .addScaledVector(fr.right, ln * fr.halfWidth)
+            .addScaledVector(fr.up, -depth);
+          positions.push(v.x, v.y, v.z);
+        }
+      }
+      for (let i = 0; i < steps; i++) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setIndex(indices);
+      geom.computeVertexNormals();
+      const water = new THREE.Mesh(geom, waterMat);
+      this.group.add(water);
+    }
   }
 
   private gate(t: number, color: number, label: 'start' | 'finish'): void {

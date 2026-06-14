@@ -295,7 +295,7 @@ export class Game {
     // Panda follows the physics ball.
     this.panda.root.position.copy(s.pos);
     this.panda.setBodyRotation(s.quat);
-    this.panda.update(dt, s.speed01, this.chase.camera.position);
+    this.panda.update(dt, s.speed01);
 
     // Camera.
     this.chase.update(

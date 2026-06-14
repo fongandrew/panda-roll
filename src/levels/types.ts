@@ -55,6 +55,28 @@ export interface RampPlacement {
   width: number;
 }
 
+/**
+ * A stretch where the grassy side hill is removed, leaving an open cliff you can
+ * fall off (§5 edges & falling). These are the deliberate, sparse fall spots —
+ * everywhere else the raised sides keep you on the track.
+ */
+export interface OpenEdge {
+  side: 'left' | 'right' | 'both';
+  tStart: number;
+  tEnd: number;
+}
+
+/**
+ * A chasm across the floor that must be jumped. Falling in resets the panda to
+ * `exitT` — i.e. on the far side, so it never traps you (§5).
+ */
+export interface Gap {
+  tStart: number;
+  tEnd: number;
+  /** Centerline progress to respawn at after a fall (the far side). */
+  exitT: number;
+}
+
 export interface LevelData {
   id: string;
   name: string;
@@ -71,6 +93,12 @@ export interface LevelData {
   obstacles: ObstaclePlacement[];
   bouncePads: BouncePadPlacement[];
   ramps: RampPlacement[];
+  /** Open-cliff fall spots; elsewhere the raised sides block falling. */
+  openEdges: OpenEdge[];
+  /** Chasms to jump across. */
+  gaps: Gap[];
+  /** How high (world units) the grassy side hills rise at the track edge. */
+  bankHeight: number;
   /** Number of evenly spaced respawn checkpoints along the course. */
   checkpointCount: number;
 }
