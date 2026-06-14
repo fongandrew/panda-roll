@@ -1,0 +1,339 @@
+import * as THREE from 'three';
+import { Physics } from '../physics/Physics';
+import { World } from '../world/World';
+import { Panda, BALL_RADIUS } from '../player/Panda';
+import { PandaController, type ControllerState } from '../player/PandaController';
+import { ChaseCamera } from '../camera/ChaseCamera';
+import { InputManager } from '../input/InputManager';
+import { Scoring } from '../scoring/Scoring';
+import { AudioEngine } from '../audio/Audio';
+import { Particles } from '../fx/Particles';
+import { HUD } from '../ui/HUD';
+import { Menus } from '../ui/Menus';
+import { OrientationGate } from '../ui/OrientationGate';
+import { LEVEL_1 } from '../levels/level1';
+import { clamp } from '../util/math';
+import type { CollectibleTier } from '../levels/types';
+
+type GameState = 'title' | 'playing' | 'paused' | 'finished';
+
+const FIXED_STEP = 1 / 60;
+const MAX_SUBSTEPS = 4;
+
+const TIER_COLOR: Record<CollectibleTier, string> = {
+  fruit: '#ff6b3d',
+  food: '#ffe1a0',
+  coin: '#ffd23d',
+  envelope: '#ff5d5d',
+};
+
+export class Game {
+  private renderer!: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private physics = new Physics();
+  private input!: InputManager;
+  private scoring = new Scoring();
+  private audio = new AudioEngine();
+  private fx = new Particles();
+  private world!: World;
+  private panda!: Panda;
+  private controller!: PandaController;
+  private chase!: ChaseCamera;
+  private hud!: HUD;
+  private menus!: Menus;
+  private gate!: OrientationGate;
+  private sun!: THREE.DirectionalLight;
+
+  private state: GameState = 'title';
+  private runTime = 0;
+  private acc = 0;
+  private last = 0;
+  private lastState!: ControllerState;
+  private isMobile = false;
+  private clock = 0;
+
+  async init(): Promise<void> {
+    const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+    const uiRoot = document.getElementById('ui-root') as HTMLElement;
+    this.isMobile = matchMedia('(pointer: coarse)').matches;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.isMobile,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.isMobile ? 1.5 : 2));
+    // Shadows on desktop only, to hold the mobile framerate floor (§10).
+    this.renderer.shadowMap.enabled = !this.isMobile;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.scene.background = new THREE.Color(0x9ad0ef);
+    this.scene.fog = new THREE.Fog(0x9ad0ef, 80, 260);
+
+    // Lighting.
+    const hemi = new THREE.HemisphereLight(0xcfeaff, 0x4a6b3f, 0.95);
+    this.scene.add(hemi);
+    this.sun = new THREE.DirectionalLight(0xfff3d6, 1.6);
+    this.sun.position.set(20, 40, 10);
+    if (!this.isMobile) {
+      this.sun.castShadow = true;
+      this.sun.shadow.mapSize.set(1024, 1024);
+      const c = this.sun.shadow.camera;
+      c.near = 1;
+      c.far = 120;
+      c.left = c.bottom = -24;
+      c.right = c.top = 24;
+    }
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+
+    // Physics + world.
+    await this.physics.init();
+    this.world = new World(LEVEL_1, this.physics);
+    this.scene.add(this.world.group);
+    this.scene.add(this.fx.points);
+
+    // Panda + controller.
+    this.panda = new Panda();
+    this.scene.add(this.panda.root);
+    this.controller = new PandaController(this.physics, this.world, this.scoring, {
+      onJump: () => this.audio.jump(),
+      onLand: (i) => {
+        this.panda.squashImpulse(0.25 + i * 0.5);
+        this.audio.land(i);
+      },
+      onBounce: (pos) => {
+        this.panda.squashImpulse(0.7);
+        this.audio.bounce();
+        this.fx.burst(pos, new THREE.Color(0xff8fc0), 24, 6, 0.7);
+      },
+      onPickup: (item, result) => {
+        this.fx.burst(item.pos, new THREE.Color(TIER_COLOR[item.tier]), 16, 5, 0.6);
+        const jackpot = item.tier === 'coin' || item.tier === 'envelope';
+        this.audio.pickup(result.streak, jackpot);
+        this.popupAt(item.pos, `+${result.gained}`, TIER_COLOR[item.tier]);
+      },
+      onObstacle: (pos) => {
+        this.audio.thud();
+        this.chase.addShake(0.5);
+        this.fx.burst(pos.clone().setY(pos.y + 0.5), new THREE.Color(0xbbbbbb), 12, 4, 0.5);
+      },
+      onFall: (pos) => {
+        this.audio.fall();
+        this.panda.setExpression('dazed');
+        this.chase.addShake(0.4);
+        this.popupAt(pos, 'Oops!', '#ff8a8a');
+      },
+      onFinish: () => this.finish(),
+      onSurface: (s) => this.hud.setSurface(s.label),
+    });
+    this.lastState = this.controller.state;
+
+    // Camera.
+    this.chase = new ChaseCamera(window.innerWidth / window.innerHeight);
+    this.chase.snap(this.controller.state.pos, this.world.startFrame());
+
+    // UI.
+    this.gate = new OrientationGate(uiRoot);
+    this.hud = new HUD(uiRoot);
+    this.menus = new Menus(uiRoot, {
+      onStart: () => this.startRun(),
+      onResume: () => this.resume(),
+      onRestart: () => this.startRun(),
+      onQuit: () => this.quitToTitle(),
+    });
+
+    // Input.
+    this.input = new InputManager(uiRoot);
+    this.input.touch.setPauseButton(this.menus.pauseButton);
+    this.menus.pauseButton.addEventListener('click', () => this.togglePause());
+    this.input.onDeviceChange = (d) => this.onDeviceChange(d);
+    this.input.touch.setVisible(false);
+
+    window.addEventListener('resize', () => this.onResize());
+    this.onResize();
+    this.menus.showTitle();
+
+    this.last = performance.now();
+    requestAnimationFrame((t) => this.tick(t));
+  }
+
+  private onDeviceChange(device: string): void {
+    const touch = device === 'touch';
+    this.input.touch.setVisible(touch);
+    if (this.state === 'playing') {
+      this.hud.setPrompt(
+        touch ? 'Drag to steer · JUMP to hop' : 'A/D steer · Space jump · Esc pause',
+      );
+    }
+  }
+
+  private popupAt(worldPos: THREE.Vector3, text: string, color: string): void {
+    const v = worldPos.clone().project(this.chase.camera);
+    const x = (v.x * 0.5 + 0.5) * 100;
+    const y = (-v.y * 0.5 + 0.5) * 100;
+    if (v.z > 1) return; // behind camera
+    this.hud.popup(text, color, clamp(x, 2, 98), clamp(y, 5, 90));
+  }
+
+  private async startRun(): Promise<void> {
+    await this.audio.start();
+    void this.gate.tryLock();
+    this.scoring.reset();
+    this.world.resetCollectibles();
+    this.controller.spawnAtStart();
+    this.chase.snap(this.controller.state.pos, this.world.startFrame());
+    this.runTime = 0;
+    this.acc = 0;
+    this.state = 'playing';
+    this.hud.show();
+    this.menus.showPlaying();
+    this.onDeviceChange(this.input.lastDevice);
+  }
+
+  private finish(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'finished';
+    this.panda.setExpression('content');
+    const breakdown = this.scoring.finalize(LEVEL_1.parTime, this.runTime);
+    this.audio.finish();
+    this.fx.confetti(this.controller.state.pos, 220);
+    this.hud.hide();
+    this.menus.showResults(breakdown, this.runTime);
+  }
+
+  private quitToTitle(): void {
+    this.state = 'title';
+    this.scoring.reset();
+    this.world.resetCollectibles();
+    this.controller.spawnAtStart();
+    this.chase.snap(this.controller.state.pos, this.world.startFrame());
+    this.hud.hide();
+    this.menus.showTitle();
+    this.input.touch.setVisible(false);
+  }
+
+  private togglePause(): void {
+    if (this.state === 'playing') this.pause();
+    else if (this.state === 'paused') this.resume();
+  }
+
+  private pause(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.menus.showPause();
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.menus.hidePause();
+    this.last = performance.now();
+  }
+
+  private onResize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.chase.resize(w / h);
+  }
+
+  private tick(now: number): void {
+    requestAnimationFrame((t) => this.tick(t));
+    let dt = (now - this.last) / 1000;
+    this.last = now;
+    if (dt > 0.1) dt = 0.1; // clamp after tab-switch / hitches
+    this.clock += dt;
+
+    this.input.update();
+
+    if (this.input.consumePause()) this.togglePause();
+
+    if (this.state === 'playing') {
+      this.acc += dt;
+      let steps = 0;
+      let firstStep = true;
+      while (this.acc >= FIXED_STEP && steps < MAX_SUBSTEPS) {
+        const jump = firstStep && this.input.consumeJump();
+        this.lastState = this.controller.update(FIXED_STEP, {
+          steer: this.input.steerAxis,
+          jump,
+        });
+        this.physics.step();
+        this.drainCollisions();
+        this.runTime += FIXED_STEP;
+        this.acc -= FIXED_STEP;
+        firstStep = false;
+        steps += 1;
+      }
+      if (steps === MAX_SUBSTEPS) this.acc = 0; // avoid spiral of death
+
+      // Panda expression by speed.
+      if (!this.lastState.respawning) {
+        this.panda.setExpression(this.lastState.speed01 > 0.62 ? 'scream' : 'content');
+      }
+    }
+
+    this.updateVisuals(dt);
+    this.renderer.render(this.scene, this.chase.camera);
+  }
+
+  private drainCollisions(): void {
+    const ball = this.controller.collider.handle;
+    this.physics.drainCollisions((h1, h2, started) => {
+      if (!started) return;
+      const other = h1 === ball ? h2 : h2 === ball ? h1 : -1;
+      if (other >= 0 && this.world.obstacleHandles.has(other)) {
+        this.controller.handleObstacleContact();
+      }
+    });
+  }
+
+  private updateVisuals(dt: number): void {
+    const s = this.lastState;
+
+    // Panda follows the physics ball.
+    this.panda.root.position.copy(s.pos);
+    this.panda.setBodyRotation(s.quat);
+    this.panda.update(dt, s.speed01, this.chase.camera.position);
+
+    // Camera.
+    this.chase.update(
+      dt,
+      s.pos,
+      s.velocity,
+      s.speed01,
+      this.world.spline.frameAt(s.t),
+      this.input.cameraNudge,
+    );
+
+    // Sun follows the ball so the shadow frustum stays tight.
+    if (!this.isMobile) {
+      this.sun.position.set(s.pos.x + 20, s.pos.y + 45, s.pos.z + 12);
+      this.sun.target.position.copy(s.pos);
+      this.sun.target.updateMatrixWorld();
+    }
+
+    // World + particles.
+    this.world.update(this.clock);
+    this.fx.update(dt);
+
+    // Dust trail on fast grounded sections (§9).
+    if (this.state === 'playing' && s.grounded && s.speed01 > 0.28) {
+      const ground = s.pos.clone().addScaledVector(new THREE.Vector3(0, 1, 0), -BALL_RADIUS * 0.6);
+      this.fx.trail(ground, new THREE.Color(s.surface.color), s.speed01);
+    }
+
+    // Audio rumble tracks speed + surface.
+    this.audio.updateRumble(s.speed01, s.grounded, s.surface);
+
+    // HUD.
+    if (this.state === 'playing') {
+      this.scoring.update(dt, s.airborne);
+      this.hud.setScore(this.scoring.liveScore);
+      this.hud.setTime(this.runTime);
+      this.hud.setCombo(this.scoring.streak, this.scoring.currentMultiplier, this.scoring.comboFraction);
+      this.hud.setSpeedFx(s.speed01);
+    }
+  }
+}

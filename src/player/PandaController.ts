@@ -1,0 +1,312 @@
+import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import type { Physics } from '../physics/Physics';
+import type { World, CollectibleInstance } from '../world/World';
+import type { Scoring, CollectResult } from '../scoring/Scoring';
+import type { SurfaceMaterial } from '../world/Surfaces';
+import { BALL_RADIUS } from './Panda';
+import { clamp } from '../util/math';
+
+export interface ControllerEvents {
+  onJump: () => void;
+  onLand: (intensity: number) => void;
+  onBounce: (pos: THREE.Vector3) => void;
+  onPickup: (item: CollectibleInstance, result: CollectResult) => void;
+  onObstacle: (pos: THREE.Vector3) => void;
+  onFall: (pos: THREE.Vector3) => void;
+  onFinish: () => void;
+  onSurface: (surf: SurfaceMaterial) => void;
+}
+
+export interface ControllerState {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  velocity: THREE.Vector3;
+  speed: number;
+  speed01: number;
+  grounded: boolean;
+  airborne: boolean;
+  t: number;
+  surface: SurfaceMaterial;
+  steerAuthority: number;
+  finished: boolean;
+  respawning: boolean;
+}
+
+// ---- Tunables (§2/§12) -----------------------------------------------------
+const MAX_SPEED = 38; // reference top speed for normalization & FX
+const MAX_STEER_SPEED = 30; // speed at which authority bottoms out
+const MIN_AUTHORITY = 0.18; // floor so fast corners stay (barely) makeable
+const BASE_AUTHORITY = 30; // lateral steering acceleration
+const AIR_CONTROL = 0.15; // minimal air steer nudge (§2)
+const BASE_TARGET_SPEED = 16; // pace target at the top of the hill
+const TARGET_SPEED_RAMP = 16; // added across the run -> faster by the bottom
+const PACE_ACCEL = 14; // how hard we push toward the pace target
+const SPEED_CAP_K = 6; // how hard we scrub above the surface's max
+const BASE_DAMPING = 0.15; // baseline linear damping (scaled by friction)
+const JUMP_SPEED = 12.5;
+const BOUNCE_SPEED = 21;
+const RESPAWN_TIME = 0.9;
+const KILL_DROP = 6; // height below surface that counts as a fall
+const FINISH_T = 0.992;
+
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+export class PandaController {
+  body!: RAPIER.RigidBody;
+  collider!: RAPIER.Collider;
+
+  private sampleHint = -1;
+  private bouncePadCooldown = 0;
+  private respawnTimer = 0;
+  private wasGrounded = true;
+  private airTime = 0;
+  private lastSafePos = new THREE.Vector3();
+  private lastSurfaceId = '';
+  private finished = false;
+
+  state: ControllerState;
+
+  constructor(
+    private physics: Physics,
+    private world: World,
+    private scoring: Scoring,
+    private events: ControllerEvents,
+  ) {
+    const RAPIER = physics.RAPIER;
+    const start = world.startFrame();
+    const startPos = start.pos.clone().addScaledVector(start.up, BALL_RADIUS + 0.2);
+
+    const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(startPos.x, startPos.y, startPos.z)
+      .setLinearDamping(BASE_DAMPING)
+      .setAngularDamping(0.4)
+      .setCcdEnabled(true);
+    this.body = physics.world.createRigidBody(bodyDesc);
+    const colDesc = RAPIER.ColliderDesc.ball(BALL_RADIUS)
+      .setDensity(1.0)
+      .setFriction(1.0)
+      .setRestitution(0.2);
+    this.collider = physics.world.createCollider(colDesc, this.body);
+
+    this.lastSafePos.copy(startPos);
+    this.state = {
+      pos: startPos.clone(),
+      quat: new THREE.Quaternion(),
+      velocity: new THREE.Vector3(),
+      speed: 0,
+      speed01: 0,
+      grounded: true,
+      airborne: false,
+      t: 0,
+      surface: world.getSurfaceAt(0, 0),
+      steerAuthority: 1,
+      finished: false,
+      respawning: false,
+    };
+  }
+
+  spawnAtStart(): void {
+    const start = this.world.startFrame();
+    const p = start.pos.clone().addScaledVector(start.up, BALL_RADIUS + 0.2);
+    this.teleport(p);
+    this.lastSafePos.copy(p);
+    this.finished = false;
+    this.respawnTimer = 0;
+    this.airTime = 0;
+    this.sampleHint = -1;
+  }
+
+  private teleport(p: THREE.Vector3): void {
+    this.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  }
+
+  private respawn(): void {
+    const proj = this.world.respawnFor(this.state.t);
+    // Prefer the last safe grounded spot if it is reasonably recent/on-track.
+    const target = this.lastSafePos.lengthSq() > 0 ? this.lastSafePos.clone() : proj.pos;
+    target.addScaledVector(WORLD_UP, 0.5);
+    this.teleport(target);
+    this.respawnTimer = RESPAWN_TIME;
+    this.scoring.breakCombo();
+    this.events.onFall(target.clone());
+  }
+
+  private isGrounded(pos: THREE.Vector3, up: THREE.Vector3): boolean {
+    const RAPIER = this.physics.RAPIER;
+    const origin = { x: pos.x, y: pos.y, z: pos.z };
+    const dir = { x: -up.x, y: -up.y, z: -up.z };
+    const ray = new RAPIER.Ray(origin, dir);
+    const hit = this.physics.world.castRay(
+      ray,
+      BALL_RADIUS + 0.35,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      this.body,
+    );
+    return hit !== null;
+  }
+
+  /** Called by Game when a collision event involves an obstacle collider. */
+  handleObstacleContact(): void {
+    if (this.respawnTimer > 0) return;
+    // Scrub speed and break the combo (§5). Rapier already bounced us.
+    const v = this.body.linvel();
+    const speed = Math.hypot(v.x, v.y, v.z);
+    if (speed > 4) {
+      const k = 0.45;
+      this.body.setLinvel({ x: v.x * (1 - k), y: v.y, z: v.z * (1 - k) }, true);
+    }
+    this.scoring.breakCombo();
+    this.events.onObstacle(this.state.pos.clone());
+  }
+
+  update(dt: number, input: { steer: number; jump: boolean }): ControllerState {
+    const mass = this.body.mass() || 1;
+    const tr = this.body.translation();
+    const pos = new THREE.Vector3(tr.x, tr.y, tr.z);
+    const rot = this.body.rotation();
+    const quat = new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w);
+    const lv = this.body.linvel();
+    const velocity = new THREE.Vector3(lv.x, lv.y, lv.z);
+
+    const proj = this.world.spline.project(pos, this.sampleHint);
+    this.sampleHint = proj.sampleIndex;
+    const frame = proj.frame;
+    const surface = this.world.getSurfaceAt(proj.t, proj.lateralNorm);
+
+    const grounded = this.isGrounded(pos, frame.up);
+    const airborne = !grounded;
+
+    const speed = velocity.length();
+    const speed01 = clamp(speed / MAX_SPEED, 0, 1);
+
+    // Surface change cue.
+    if (surface.id !== this.lastSurfaceId) {
+      this.lastSurfaceId = surface.id;
+      this.events.onSurface(surface);
+    }
+
+    if (this.respawnTimer > 0) this.respawnTimer -= dt;
+    const respawning = this.respawnTimer > 0;
+
+    // --- Steering: authority drops with speed (§2 core) ---------------------
+    const authorityFactor = clamp(1 - speed / MAX_STEER_SPEED, MIN_AUTHORITY, 1);
+    const steerAuthority = authorityFactor * surface.gripMultiplier;
+    let steerAccel = BASE_AUTHORITY * steerAuthority;
+    if (airborne) steerAccel *= AIR_CONTROL;
+    if (respawning) steerAccel *= 0.3;
+    const steerImpulse = frame.right.clone().multiplyScalar(input.steer * steerAccel * mass * dt);
+    this.body.applyImpulse({ x: steerImpulse.x, y: steerImpulse.y, z: steerImpulse.z }, true);
+
+    // --- Pace: gravity does the base work; a gentle assist ramps the pace ---
+    if (grounded && !respawning) {
+      const downhill = frame.tangent.clone();
+      downhill.y = Math.min(downhill.y, 0); // only push downhill, never uphill
+      if (downhill.lengthSq() > 1e-4) {
+        downhill.normalize();
+        const targetSpeed = (BASE_TARGET_SPEED + TARGET_SPEED_RAMP * proj.t) * surface.maxSpeedMultiplier;
+        if (speed < targetSpeed) {
+          const assist = PACE_ACCEL * surface.maxSpeedMultiplier;
+          const imp = downhill.multiplyScalar(assist * mass * dt);
+          this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+        } else {
+          // Scrub above the surface's max (realizes maxSpeedMultiplier).
+          const over = speed - targetSpeed;
+          const dir = velocity.clone().normalize();
+          const imp = dir.multiplyScalar(-over * SPEED_CAP_K * mass * dt);
+          this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+        }
+      }
+    }
+
+    // --- Surface friction (sticky mud vs slick ice) ------------------------
+    this.body.setLinearDamping(BASE_DAMPING * surface.frictionMultiplier);
+
+    // --- Jump --------------------------------------------------------------
+    if (input.jump && grounded && !respawning) {
+      const up = WORLD_UP.clone().lerp(frame.up, 0.5).normalize();
+      const imp = up.multiplyScalar(JUMP_SPEED * mass);
+      this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+      this.events.onJump();
+    }
+
+    // --- Bounce pads -------------------------------------------------------
+    if (this.bouncePadCooldown > 0) this.bouncePadCooldown -= dt;
+    if (this.bouncePadCooldown <= 0) {
+      for (const pad of this.world.bouncePads) {
+        if (pos.distanceTo(pad.pos) < pad.radius + BALL_RADIUS) {
+          const imp = WORLD_UP.clone().multiplyScalar(BOUNCE_SPEED * mass);
+          this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+          this.bouncePadCooldown = 0.5;
+          this.events.onBounce(pad.pos.clone());
+          break;
+        }
+      }
+    }
+
+    // --- Collectibles (contactless-on-touch) -------------------------------
+    for (const item of this.world.collectibles) {
+      if (item.collected) continue;
+      if (pos.distanceTo(item.pos) < item.radius + BALL_RADIUS) {
+        this.world.collect(item);
+        const result = this.scoring.collect(item.tier);
+        this.events.onPickup(item, result);
+      }
+    }
+
+    // --- Airtime tracking + landing squash ---------------------------------
+    if (airborne) {
+      this.airTime += dt;
+    }
+    if (grounded && !this.wasGrounded) {
+      const impactSpeed = Math.abs(velocity.dot(frame.up));
+      this.events.onLand(clamp(impactSpeed / 14, 0.1, 1));
+      this.airTime = 0;
+    }
+    this.wasGrounded = grounded;
+
+    // --- Off-track / fall reset (§5) ---------------------------------------
+    if (!this.finished && (proj.height < -KILL_DROP || Math.abs(proj.lateralNorm) > 2.2)) {
+      this.respawn();
+    } else if (grounded && Math.abs(proj.lateralNorm) < 1.0 && !respawning) {
+      // Record a safe respawn anchor whenever we're solidly on the track.
+      this.lastSafePos.copy(proj.surfacePoint).addScaledVector(frame.up, BALL_RADIUS + 0.2);
+    }
+
+    // --- Finish ------------------------------------------------------------
+    if (!this.finished && proj.t >= FINISH_T) {
+      this.finished = true;
+      this.events.onFinish();
+    }
+
+    // Clamp insane angular velocity.
+    const av = this.body.angvel();
+    const avMag = Math.hypot(av.x, av.y, av.z);
+    if (avMag > 60) {
+      const s = 60 / avMag;
+      this.body.setAngvel({ x: av.x * s, y: av.y * s, z: av.z * s }, true);
+    }
+
+    this.state = {
+      pos,
+      quat,
+      velocity,
+      speed,
+      speed01,
+      grounded,
+      airborne: airborne && this.airTime > 0.08,
+      t: proj.t,
+      surface,
+      steerAuthority,
+      finished: this.finished,
+      respawning,
+    };
+    return this.state;
+  }
+}
