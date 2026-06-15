@@ -285,7 +285,7 @@ export class PandaController {
       const dz = pos.z - stalk.pos.z;
       const dy = pos.y - stalk.pos.y;
       if (Math.hypot(dx, dz) < stalk.radius + BALL_RADIUS && Math.abs(dy) < 4) {
-        this.world.snapBamboo(stalk);
+        this.world.snapBamboo(stalk, velocity);
         const v = this.body.linvel();
         this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
         this.events.onBamboo(stalk.pos.clone());

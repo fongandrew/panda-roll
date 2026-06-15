@@ -123,9 +123,9 @@ export class Game {
         this.fx.burst(pos.clone().setY(pos.y + 0.5), new THREE.Color(0xbbbbbb), 12, 4, 0.5);
       },
       onBamboo: (pos) => {
-        // Light, friendly: a leafy poof + soft tick, no shake, no combo break.
+        // Light, friendly: the stalk topples (World) + a few leaves + soft tick.
         this.audio.land(0.2);
-        this.fx.burst(pos.clone().setY(pos.y + 1), new THREE.Color(0x8fd46a), 14, 5, 0.6);
+        this.fx.burst(pos.clone().setY(pos.y + 1), new THREE.Color(0x8fd46a), 6, 3, 0.5);
       },
       onFall: (pos) => {
         this.audio.fall();
@@ -382,7 +382,7 @@ export class Game {
     }
 
     // World + particles.
-    this.world.update(this.clock);
+    this.world.update(dt, this.clock);
     this.fx.update(dt);
 
     // Dust trail on fast grounded sections (§9).

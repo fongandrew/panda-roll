@@ -33,7 +33,11 @@ export interface BambooStalk {
   radius: number;
   snapped: boolean;
   meshIndex: number;
-  matrix: THREE.Matrix4; // original transform, used to topple it on snap
+  matrix: THREE.Matrix4; // original (standing) transform
+  falling: boolean; // currently animating its topple
+  fallTime: number;
+  pivot: THREE.Vector3; // base point it rotates around as it falls
+  axis: THREE.Vector3; // horizontal axis it topples about
 }
 
 interface Checkpoint {
@@ -612,25 +616,58 @@ export class World {
     for (const c of this.collectibles) c.collected = false;
   }
 
-  /** Snap a bamboo stalk off (hide its instance). */
-  snapBamboo(stalk: BambooStalk): void {
-    if (stalk.snapped || !this.bambooMesh) return;
+  /** Snap a bamboo stalk: start it toppling over (in the travel direction). */
+  snapBamboo(stalk: BambooStalk, dir?: THREE.Vector3): void {
+    if (stalk.snapped) return;
     stalk.snapped = true;
-    this.dummy.position.copy(stalk.pos);
-    this.dummy.scale.setScalar(0);
-    this.dummy.rotation.set(0, 0, 0);
-    this.dummy.updateMatrix();
-    this.bambooMesh.setMatrixAt(stalk.meshIndex, this.dummy.matrix);
-    this.bambooMesh.instanceMatrix.needsUpdate = true;
+    stalk.falling = true;
+    stalk.fallTime = 0;
+    const up = new THREE.Vector3(0, 1, 0);
+    if (dir && dir.lengthSq() > 1e-4) {
+      const d = dir.clone();
+      d.y = 0;
+      d.normalize();
+      stalk.axis.copy(up.cross(d)).normalize(); // topple in the travel direction
+    } else {
+      stalk.axis.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+    }
+    if (stalk.axis.lengthSq() < 1e-4) stalk.axis.set(1, 0, 0);
   }
 
   resetBamboo(): void {
     if (!this.bambooMesh) return;
     for (const s of this.bambooStalks) {
       s.snapped = false;
+      s.falling = false;
+      s.fallTime = 0;
       this.bambooMesh.setMatrixAt(s.meshIndex, s.matrix);
     }
     this.bambooMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private animateBamboo(dt: number): void {
+    if (!this.bambooMesh) return;
+    const FALL_DUR = 0.5;
+    let dirty = false;
+    const rot = new THREE.Matrix4();
+    const toPivot = new THREE.Matrix4();
+    const fromPivot = new THREE.Matrix4();
+    const out = new THREE.Matrix4();
+    for (const s of this.bambooStalks) {
+      if (!s.falling) continue;
+      s.fallTime += dt;
+      const k = Math.min(1, s.fallTime / FALL_DUR);
+      const eased = 1 - Math.pow(1 - k, 3); // ease-out
+      const theta = eased * 1.5; // topple to ~flat
+      rot.makeRotationAxis(s.axis, theta);
+      toPivot.makeTranslation(-s.pivot.x, -s.pivot.y, -s.pivot.z);
+      fromPivot.makeTranslation(s.pivot.x, s.pivot.y, s.pivot.z);
+      out.multiplyMatrices(fromPivot, rot).multiply(toPivot).multiply(s.matrix);
+      this.bambooMesh.setMatrixAt(s.meshIndex, out);
+      dirty = true;
+      if (k >= 1) s.falling = false; // settled flat, leave it lying
+    }
+    if (dirty) this.bambooMesh.instanceMatrix.needsUpdate = true;
   }
 
   private buildScenery(): void {
@@ -676,6 +713,11 @@ export class World {
           snapped: false,
           meshIndex,
           matrix: dummy.matrix.clone(),
+          falling: false,
+          fallTime: 0,
+          // Pivot at the base of the stalk (geo is 6 tall -> half-height 3).
+          pivot: p.clone().addScaledVector(fr.up, -3 * scale),
+          axis: new THREE.Vector3(1, 0, 0),
         });
       }
     }
@@ -843,8 +885,9 @@ export class World {
     this.gate(this.finishT, 0x222222, 'finish');
   }
 
-  /** Animate collectibles (spin + bob). */
-  update(time: number): void {
+  /** Animate collectibles (spin + bob) and toppling bamboo. */
+  update(dt: number, time: number): void {
+    this.animateBamboo(dt);
     for (const item of this.collectibles) {
       if (item.collected) continue;
       const mesh = this.collectMeshes.get(item.tier)!;
