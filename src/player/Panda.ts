@@ -6,9 +6,10 @@ export const BALL_RADIUS = 0.7;
 export type Expression = 'content' | 'scream' | 'dazed';
 
 /**
- * The panda ball (§9 feel). The body (`shell`) tumbles with the physics ball so
- * you see it roll; the expressive face billboards to the camera so it stays
- * readable. Squash & stretch live on the non-rotating `root`.
+ * The panda ball (§9 feel): a chubby panda curled into a roll. The body
+ * (`shell`) — belly, tucked arms & feet, ears, and face — tumbles with the
+ * physics ball so you see it roll. Squash & stretch live on the non-rotating
+ * `root`.
  */
 export class Panda {
   readonly root = new THREE.Group();
@@ -31,36 +32,58 @@ export class Panda {
     this.shell.add(this.face);
 
     const R = BALL_RADIUS;
-    const white = new THREE.MeshStandardMaterial({ color: 0xf3f3f0, roughness: 0.7 });
-    const black = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xf3f3f0, roughness: 0.75 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x1e1e1e, roughness: 0.65 });
+    const pad = new THREE.MeshStandardMaterial({ color: 0x3a342f, roughness: 0.7 });
 
-    // Body.
+    // Reused unit sphere, scaled per "blob" — chunky panda parts are all ovoids.
+    const unit = new THREE.SphereGeometry(1, 16, 12);
+    const blob = (
+      mat: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+    ): THREE.Mesh => {
+      const m = new THREE.Mesh(unit, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      m.castShadow = true;
+      this.shell.add(m);
+      return m;
+    };
+
+    // Big round belly (the rolling body).
     const body = new THREE.Mesh(new THREE.SphereGeometry(R, 28, 20), white);
     body.castShadow = true;
     this.shell.add(body);
 
-    // Ears (black) on top.
-    const earGeo = new THREE.SphereGeometry(R * 0.32, 14, 10);
+    // Chunky black ears with a darker inner.
     for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(earGeo, black);
-      ear.position.set(sx * R * 0.55, R * 0.78, 0);
-      ear.castShadow = true;
-      this.shell.add(ear);
+      blob(black, sx * R * 0.52, R * 0.82, -R * 0.05, R * 0.34, R * 0.34, R * 0.3);
+      blob(pad, sx * R * 0.52, R * 0.82, R * 0.14, R * 0.17, R * 0.17, R * 0.1);
     }
 
-    // Paw nubs so the roll is visible.
-    const pawGeo = new THREE.SphereGeometry(R * 0.26, 12, 8);
-    const pawPos: [number, number, number][] = [
-      [R * 0.0, -R * 0.1, R * 0.92],
-      [R * 0.0, -R * 0.1, -R * 0.92],
-      [R * 0.92, -R * 0.1, 0],
-      [-R * 0.92, -R * 0.1, 0],
-    ];
-    for (const p of pawPos) {
-      const paw = new THREE.Mesh(pawGeo, black);
-      paw.position.set(p[0], p[1], p[2]);
-      this.shell.add(paw);
+    // Black shoulder band linking the arms over the top-front (panda "saddle").
+    blob(black, 0, R * 0.52, R * 0.46, R * 0.72, R * 0.32, R * 0.42);
+
+    // Front arms hugging the belly (shoulder + paw + pad), tucked & curled.
+    for (const sx of [-1, 1]) {
+      blob(black, sx * R * 0.62, R * 0.12, R * 0.42, R * 0.4, R * 0.5, R * 0.42); // upper arm
+      blob(black, sx * R * 0.42, -R * 0.46, R * 0.72, R * 0.34, R * 0.32, R * 0.36); // paw
+      blob(pad, sx * R * 0.42, -R * 0.5, R * 0.94, R * 0.15, R * 0.15, R * 0.08); // paw pad
     }
+
+    // Hind feet tucked up at the bottom (curled), with soles showing.
+    for (const sx of [-1, 1]) {
+      blob(black, sx * R * 0.5, -R * 0.66, R * 0.34, R * 0.38, R * 0.34, R * 0.44); // foot
+      blob(pad, sx * R * 0.5, -R * 0.58, R * 0.62, R * 0.2, R * 0.17, R * 0.1); // sole
+    }
+
+    // Little tail at the back.
+    blob(white, 0, -R * 0.42, -R * 0.86, R * 0.2, R * 0.18, R * 0.18);
 
     // Face (billboarded). Built facing +Z.
     const eyePatch = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
