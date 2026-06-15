@@ -371,7 +371,9 @@ export class World {
       }
       for (let s = 0; s < S - 1; s++) {
         const t = (s + 0.5) / (S - 1);
-        if (this.isOpenEdge(t, side) || this.isOverGap(t)) continue; // let falls happen here
+        // Skip only at the open cliffs (intentional falls). Keep the wall across
+        // the chasm so a sideways bounce can't escape past it onto the hill.
+        if (this.isOpenEdge(t, side)) continue;
         const a = startIndex + s * 2; // bottom s
         const b = a + 1; // top s
         const c = a + 2; // bottom s+1

@@ -320,6 +320,19 @@ export class PandaController {
       this.lastSafeT = proj.t;
     }
 
+    // --- Safety: never get stuck outside the containment wall --------------
+    // If we end up on solid raised ground beyond the wall (e.g. a big bounce
+    // carried us over it), the wall blocks rolling back in — so gently slide to
+    // the centerline, keeping forward speed. height > 0.3 means we're on a hill,
+    // not falling off a cliff, so intended falls are untouched.
+    if (grounded && !respawning && Math.abs(proj.lateralNorm) > 1.18 && proj.height > 0.3) {
+      const target = frame.pos.clone().addScaledVector(frame.up, BALL_RADIUS + 0.2);
+      this.body.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
+      const fwd = frame.tangent.clone();
+      const sp = velocity.dot(fwd);
+      this.body.setLinvel({ x: fwd.x * sp, y: 0, z: fwd.z * sp }, true);
+    }
+
     // --- Finish ------------------------------------------------------------
     if (!this.finished && proj.t >= this.world.finishT - 0.002) {
       this.finished = true;
