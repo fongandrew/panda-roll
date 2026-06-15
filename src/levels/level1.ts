@@ -133,7 +133,9 @@ const obstacles: ObstaclePlacement[] = [
 export const LEVEL_1: LevelData = {
   id: 'bamboo-descent',
   name: 'Bamboo Descent',
-  parTime: 30,
+  // Generous par: you get a time bonus for any relaxed finish, and going faster
+  // just earns more (§4). A clean run is well under this.
+  parTime: 90,
   controlPoints,
   halfWidths,
   banks,
@@ -157,10 +159,14 @@ export const LEVEL_1: LevelData = {
   ],
   ramps: [
     { t: 0.31, lateral: 0.0, length: 0.03, rise: 2.6, width: 0.5 },
-    { t: 0.494, lateral: 0.0, length: 0.016, rise: 4.5, width: 0.9 }, // kicker over the chasm
     { t: 0.82, lateral: 0.0, length: 0.045, rise: 4.2, width: 0.6 },
   ],
   bouncePads: [
+    // A row of springs right before the chasm — whatever line you're on, you
+    // get a big, friendly boing across (no precise jump needed).
+    { t: 0.49, lateral: -0.7 },
+    { t: 0.49, lateral: 0.0 },
+    { t: 0.49, lateral: 0.7 },
     { t: 0.7, lateral: -0.4 },
     { t: 0.88, lateral: 0.3 },
   ],

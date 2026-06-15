@@ -13,6 +13,7 @@ export interface ControllerEvents {
   onBounce: (pos: THREE.Vector3) => void;
   onPickup: (item: CollectibleInstance, result: CollectResult) => void;
   onObstacle: (pos: THREE.Vector3) => void;
+  onBamboo: (pos: THREE.Vector3) => void;
   onFall: (pos: THREE.Vector3) => void;
   onFinish: () => void;
   onSurface: (surf: SurfaceMaterial) => void;
@@ -34,15 +35,17 @@ export interface ControllerState {
 }
 
 // ---- Tunables (§2/§12) -----------------------------------------------------
-const MAX_SPEED = 38; // reference top speed for normalization & FX
+// Tuned gentle & kid-friendly: slower top speed, steering that stays responsive
+// even at speed, so 7-year-olds can keep it on the track.
+const MAX_SPEED = 28; // reference top speed for normalization & FX
 const MAX_STEER_SPEED = 30; // speed at which authority bottoms out
-const MIN_AUTHORITY = 0.18; // floor so fast corners stay (barely) makeable
-const BASE_AUTHORITY = 30; // lateral steering acceleration
-const AIR_CONTROL = 0.15; // minimal air steer nudge (§2)
-const BASE_TARGET_SPEED = 16; // pace target at the top of the hill
-const TARGET_SPEED_RAMP = 16; // added across the run -> faster by the bottom
-const PACE_ACCEL = 14; // how hard we push toward the pace target
-const SPEED_CAP_K = 6; // how hard we scrub above the surface's max
+const MIN_AUTHORITY = 0.5; // floor so steering always responds, even fast
+const BASE_AUTHORITY = 42; // lateral steering acceleration (responsive)
+const AIR_CONTROL = 0.2; // minimal air steer nudge (§2)
+const BASE_TARGET_SPEED = 11; // pace target at the top of the hill
+const TARGET_SPEED_RAMP = 8; // added across the run -> a bit faster by the bottom
+const PACE_ACCEL = 11; // how hard we push toward the pace target
+const SPEED_CAP_K = 7; // how hard we scrub above the surface's max
 const BASE_DAMPING = 0.15; // baseline linear damping (scaled by friction)
 const JUMP_SPEED = 12.5;
 const BOUNCE_SPEED = 21;
@@ -270,6 +273,17 @@ export class PandaController {
         this.world.collect(item);
         const result = this.scoring.collect(item.tier);
         this.events.onPickup(item, result);
+      }
+    }
+
+    // --- Bamboo: snap off + a slight slowdown (no combo break) --------------
+    for (const stalk of this.world.bambooStalks) {
+      if (stalk.snapped) continue;
+      if (pos.distanceTo(stalk.pos) < stalk.radius + BALL_RADIUS) {
+        this.world.snapBamboo(stalk);
+        const v = this.body.linvel();
+        this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
+        this.events.onBamboo(stalk.pos.clone());
       }
     }
 

@@ -122,6 +122,11 @@ export class Game {
         this.chase.addShake(0.5);
         this.fx.burst(pos.clone().setY(pos.y + 0.5), new THREE.Color(0xbbbbbb), 12, 4, 0.5);
       },
+      onBamboo: (pos) => {
+        // Light, friendly: a leafy poof + soft tick, no shake, no combo break.
+        this.audio.land(0.2);
+        this.fx.burst(pos.clone().setY(pos.y + 1), new THREE.Color(0x8fd46a), 14, 5, 0.6);
+      },
       onFall: (pos) => {
         this.audio.fall();
         this.panda.setExpression('dazed');
@@ -240,6 +245,7 @@ export class Game {
     void this.gate.tryLock();
     this.scoring.reset();
     this.world.resetCollectibles();
+    this.world.resetBamboo();
     this.controller.spawnAtStart();
     this.chase.snap(this.controller.state.pos, this.world.startFrame());
     this.runTime = 0;
@@ -265,6 +271,7 @@ export class Game {
     this.state = 'title';
     this.scoring.reset();
     this.world.resetCollectibles();
+    this.world.resetBamboo();
     this.controller.spawnAtStart();
     this.chase.snap(this.controller.state.pos, this.world.startFrame());
     this.hud.hide();

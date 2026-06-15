@@ -28,6 +28,14 @@ export interface BouncePad {
   radius: number;
 }
 
+export interface BambooStalk {
+  pos: THREE.Vector3;
+  radius: number;
+  snapped: boolean;
+  meshIndex: number;
+  matrix: THREE.Matrix4; // original transform, used to topple it on snap
+}
+
 interface Checkpoint {
   t: number;
   pos: THREE.Vector3;
@@ -51,8 +59,10 @@ export class World {
   readonly spline: TrackSpline;
   readonly collectibles: CollectibleInstance[] = [];
   readonly bouncePads: BouncePad[] = [];
+  readonly bambooStalks: BambooStalk[] = [];
   readonly obstacleHandles = new Set<number>();
   readonly bouncePadRadius = 2.2;
+  private bambooMesh?: THREE.InstancedMesh;
   /** Spline arc-length t of the finish line (run-out plateau lies beyond it). */
   readonly finishT: number;
 
@@ -75,6 +85,7 @@ export class World {
     this.finishT = this.spline.project(new THREE.Vector3(fp.x, fp.y, fp.z)).t;
     this.buildTrack();
     this.buildFlanks();
+    this.buildEdgeWalls();
     this.buildCheckpoints();
     this.buildObstacles();
     this.buildBouncePads();
@@ -326,6 +337,56 @@ export class World {
     this.group.add(mesh);
   }
 
+  /**
+   * Invisible containment walls just outside the playable edge so the panda
+   * can't slip through the side hills (kid-friendly). Skipped at the open cliffs
+   * and the chasm, where falling is intended. Collider-only — the grassy hills
+   * provide the visuals.
+   */
+  private buildEdgeWalls(): void {
+    const S = 300;
+    const WALL_LN = 1.1; // just outside the playable band
+    const WALL_H = 6; // height above the surface
+    const positions: number[] = [];
+    const indices: number[] = [];
+    let base = 0;
+
+    for (const sideSign of [-1, 1]) {
+      const side: 'left' | 'right' = sideSign < 0 ? 'left' : 'right';
+      const startIndex = base;
+      for (let s = 0; s < S; s++) {
+        const t = s / (S - 1);
+        const fr = this.spline.frameAt(t);
+        const ln = sideSign * WALL_LN;
+        const bottom = fr.pos
+          .clone()
+          .addScaledVector(fr.right, ln * fr.halfWidth)
+          .addScaledVector(fr.up, this.surfaceHeight(t, ln) - 0.5);
+        const top = bottom.clone().addScaledVector(fr.up, WALL_H);
+        positions.push(bottom.x, bottom.y, bottom.z, top.x, top.y, top.z);
+      }
+      for (let s = 0; s < S - 1; s++) {
+        const t = (s + 0.5) / (S - 1);
+        if (this.isOpenEdge(t, side) || this.isOverGap(t)) continue; // let falls happen here
+        const a = startIndex + s * 2; // bottom s
+        const b = a + 1; // top s
+        const c = a + 2; // bottom s+1
+        const d = a + 3; // top s+1
+        indices.push(a, c, b, b, c, d);
+      }
+      base += S * 2;
+    }
+
+    if (indices.length === 0) return;
+    const verts = new Float32Array(positions);
+    const idx = new Uint32Array(indices);
+    const body = this.physics.world.createRigidBody(this.physics.RAPIER.RigidBodyDesc.fixed());
+    const desc = this.physics.RAPIER.ColliderDesc.trimesh(verts, idx)
+      .setFriction(0.4)
+      .setRestitution(0.1);
+    this.physics.world.createCollider(desc, body);
+  }
+
   private buildCheckpoints(): void {
     const n = this.level.checkpointCount;
     for (let i = 0; i <= n; i++) {
@@ -551,50 +612,71 @@ export class World {
     for (const c of this.collectibles) c.collected = false;
   }
 
+  /** Snap a bamboo stalk off (hide its instance). */
+  snapBamboo(stalk: BambooStalk): void {
+    if (stalk.snapped || !this.bambooMesh) return;
+    stalk.snapped = true;
+    this.dummy.position.copy(stalk.pos);
+    this.dummy.scale.setScalar(0);
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.updateMatrix();
+    this.bambooMesh.setMatrixAt(stalk.meshIndex, this.dummy.matrix);
+    this.bambooMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  resetBamboo(): void {
+    if (!this.bambooMesh) return;
+    for (const s of this.bambooStalks) {
+      s.snapped = false;
+      this.bambooMesh.setMatrixAt(s.meshIndex, s.matrix);
+    }
+    this.bambooMesh.instanceMatrix.needsUpdate = true;
+  }
+
   private buildScenery(): void {
     const dummy = new THREE.Object3D();
-    const RAPIER = this.physics.RAPIER;
 
     // Bamboo forest growing up the grassy side hills (skipped at open cliffs so
     // the fall spots read as gaps). Instanced for perf (§10). Stalks near the
-    // playable edge get a collider so rolling into them scrubs speed (§3/§5).
+    // playable edge don't block — rolling into one snaps it off and slows the
+    // panda slightly (kid-friendly), tracked as data, not colliders.
     const bambooCount = 420;
     const bambooGeo = new THREE.CylinderGeometry(0.16, 0.22, 6, 6);
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0x6fae3f, roughness: 0.9 });
     const bamboo = new THREE.InstancedMesh(bambooGeo, bambooMat, bambooCount);
+    this.bambooMesh = bamboo;
     let bi = 0;
     for (let i = 0; i < bambooCount * 2 && bi < bambooCount; i++) {
       const t = Math.random();
       const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
       if (this.isOpenEdge(t, side)) continue; // leave cliffs open
+      // ~18% grow right at the track edge (inside the containment wall) so they
+      // can be clipped & snapped; the rest decorate the hills behind the wall.
+      const isEdge = Math.random() < 0.18 && !this.isOverGap(t);
       const fr = this.spline.frameAt(t);
-      const lateralNorm = (side === 'left' ? -1 : 1) * (1.12 + Math.random() * 1.2);
+      const lateralNorm = (side === 'left' ? -1 : 1) * (isEdge ? 0.88 + Math.random() * 0.16 : 1.18 + Math.random() * 1.1);
       const h = this.bankHeight(t, lateralNorm) + 2.4;
       const p = fr.pos
         .clone()
         .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
         .addScaledVector(fr.up, h);
-      const scale = 0.7 + Math.random() * 1.6;
+      const scale = isEdge ? 0.7 + Math.random() * 0.5 : 0.7 + Math.random() * 1.6;
       dummy.position.copy(p);
       dummy.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * Math.PI, (Math.random() - 0.5) * 0.2);
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
-      bamboo.setMatrixAt(bi++, dummy.matrix);
+      const meshIndex = bi++;
+      bamboo.setMatrixAt(meshIndex, dummy.matrix);
 
-      // Collider for stalks close enough to the track to actually be hit.
-      if (Math.abs(lateralNorm) <= 1.6) {
-        const hh = 3 * scale;
-        const body = this.physics.world.createRigidBody(
-          RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z),
-        );
-        const col = this.physics.world.createCollider(
-          RAPIER.ColliderDesc.cylinder(hh, 0.3 * scale)
-            .setFriction(0.8)
-            .setRestitution(0.1)
-            .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
-          body,
-        );
-        this.obstacleHandles.add(col.handle);
+      // Only the edge stalks are snappable (distance-checked like pickups).
+      if (isEdge) {
+        this.bambooStalks.push({
+          pos: p.clone(),
+          radius: 0.9,
+          snapped: false,
+          meshIndex,
+          matrix: dummy.matrix.clone(),
+        });
       }
     }
     bamboo.count = bi;
