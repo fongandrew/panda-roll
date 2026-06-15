@@ -672,7 +672,7 @@ export class World {
       if (isEdge) {
         this.bambooStalks.push({
           pos: p.clone(),
-          radius: 0.9,
+          radius: 1.1,
           snapped: false,
           meshIndex,
           matrix: dummy.matrix.clone(),

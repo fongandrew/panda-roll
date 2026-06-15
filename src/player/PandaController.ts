@@ -277,9 +277,14 @@ export class PandaController {
     }
 
     // --- Bamboo: snap off + a slight slowdown (no combo break) --------------
+    // Stalks are tall and their stored position is up the stalk, so test the
+    // horizontal distance with a loose vertical tolerance (not 3D distance).
     for (const stalk of this.world.bambooStalks) {
       if (stalk.snapped) continue;
-      if (pos.distanceTo(stalk.pos) < stalk.radius + BALL_RADIUS) {
+      const dx = pos.x - stalk.pos.x;
+      const dz = pos.z - stalk.pos.z;
+      const dy = pos.y - stalk.pos.y;
+      if (Math.hypot(dx, dz) < stalk.radius + BALL_RADIUS && Math.abs(dy) < 4) {
         this.world.snapBamboo(stalk);
         const v = this.body.linvel();
         this.body.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true);
