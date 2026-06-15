@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { Physics } from '../physics/Physics';
 import { World } from '../world/World';
 import { Panda, BALL_RADIUS } from '../player/Panda';
-import { PandaController, type ControllerState } from '../player/PandaController';
+import {
+  PandaController,
+  type ControllerState,
+  type ControllerEvents,
+} from '../player/PandaController';
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { InputManager } from '../input/InputManager';
 import { Scoring } from '../scoring/Scoring';
@@ -12,8 +16,9 @@ import { HUD } from '../ui/HUD';
 import { Menus } from '../ui/Menus';
 import { OrientationGate } from '../ui/OrientationGate';
 import { LEVEL_1 } from '../levels/level1';
+import { generateLevel } from '../levels/generate';
 import { clamp } from '../util/math';
-import type { CollectibleTier } from '../levels/types';
+import type { CollectibleTier, LevelData } from '../levels/types';
 
 type GameState = 'title' | 'playing' | 'paused' | 'finished';
 
@@ -45,6 +50,8 @@ export class Game {
   private sun!: THREE.DirectionalLight;
 
   private state: GameState = 'title';
+  private currentLevel: LevelData = LEVEL_1;
+  private controllerEvents!: ControllerEvents;
   private runTime = 0;
   private acc = 0;
   private last = 0;
@@ -93,14 +100,55 @@ export class Game {
 
     // Physics + world.
     await this.physics.init();
-    this.world = new World(LEVEL_1, this.physics);
+    this.world = new World(this.currentLevel, this.physics);
     this.scene.add(this.world.group);
     this.scene.add(this.fx.points);
 
     // Panda + controller.
     this.panda = new Panda();
     this.scene.add(this.panda.root);
-    this.controller = new PandaController(this.physics, this.world, this.scoring, {
+    this.controllerEvents = this.makeControllerEvents();
+    this.controller = new PandaController(this.physics, this.world, this.scoring, this.controllerEvents);
+    this.lastState = this.controller.state;
+
+    // Camera.
+    this.chase = new ChaseCamera(window.innerWidth / window.innerHeight);
+    this.chase.snap(this.controller.state.pos, this.world.startFrame());
+
+    // UI.
+    this.gate = new OrientationGate(uiRoot);
+    this.hud = new HUD(uiRoot);
+    this.menus = new Menus(uiRoot, {
+      onStart: () => {
+        if (this.currentLevel !== LEVEL_1) this.loadLevel(LEVEL_1);
+        this.startRun();
+      },
+      onRandom: () => {
+        this.loadLevel(generateLevel());
+        this.startRun();
+      },
+      onResume: () => this.resume(),
+      onRestart: () => this.startRun(),
+      onQuit: () => this.quitToTitle(),
+    });
+
+    // Input.
+    this.input = new InputManager(uiRoot);
+    this.input.touch.setPauseButton(this.menus.pauseButton);
+    this.menus.pauseButton.addEventListener('click', () => this.togglePause());
+    this.input.onDeviceChange = (d) => this.onDeviceChange(d);
+    this.input.touch.setVisible(false);
+
+    window.addEventListener('resize', () => this.onResize());
+    this.onResize();
+    this.menus.showTitle();
+
+    this.last = performance.now();
+    requestAnimationFrame((t) => this.tick(t));
+  }
+
+  private makeControllerEvents(): ControllerEvents {
+    return {
       onJump: () => this.audio.jump(),
       onLand: (i) => {
         this.panda.squashImpulse(0.25 + i * 0.5);
@@ -135,36 +183,21 @@ export class Game {
       },
       onFinish: () => this.finish(),
       onSurface: (s) => this.hud.setSurface(s.label),
-    });
+    };
+  }
+
+  /** Tear down the current course and build a new one (default or generated). */
+  private loadLevel(level: LevelData): void {
+    this.scene.remove(this.world.group);
+    this.world.dispose();
+    this.physics.reset();
+    this.currentLevel = level;
+    this.world = new World(level, this.physics);
+    this.scene.add(this.world.group);
+    this.controller = new PandaController(this.physics, this.world, this.scoring, this.controllerEvents);
     this.lastState = this.controller.state;
-
-    // Camera.
-    this.chase = new ChaseCamera(window.innerWidth / window.innerHeight);
+    this.camHint = -1;
     this.chase.snap(this.controller.state.pos, this.world.startFrame());
-
-    // UI.
-    this.gate = new OrientationGate(uiRoot);
-    this.hud = new HUD(uiRoot);
-    this.menus = new Menus(uiRoot, {
-      onStart: () => this.startRun(),
-      onResume: () => this.resume(),
-      onRestart: () => this.startRun(),
-      onQuit: () => this.quitToTitle(),
-    });
-
-    // Input.
-    this.input = new InputManager(uiRoot);
-    this.input.touch.setPauseButton(this.menus.pauseButton);
-    this.menus.pauseButton.addEventListener('click', () => this.togglePause());
-    this.input.onDeviceChange = (d) => this.onDeviceChange(d);
-    this.input.touch.setVisible(false);
-
-    window.addEventListener('resize', () => this.onResize());
-    this.onResize();
-    this.menus.showTitle();
-
-    this.last = performance.now();
-    requestAnimationFrame((t) => this.tick(t));
   }
 
   private camHint = -1;
@@ -260,7 +293,7 @@ export class Game {
     if (this.state !== 'playing') return;
     this.state = 'finished';
     this.panda.setExpression('content');
-    const breakdown = this.scoring.finalize(LEVEL_1.parTime, this.runTime);
+    const breakdown = this.scoring.finalize(this.currentLevel.parTime, this.runTime);
     this.audio.finish();
     this.fx.confetti(this.controller.state.pos, 220);
     this.hud.hide();

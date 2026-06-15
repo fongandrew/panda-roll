@@ -93,6 +93,17 @@ changes. `levels/level1.ts` is the v1 course (one winding ~30s valley descent
 with side hills, a boost-lane vs. collectible-line **branch**, two open-cliff
 fall spots, and one chasm to jump).
 
+### Random levels
+
+The title and results screens have a **🎲 Random Level** button.
+`levels/generate.ts` procedurally builds a `LevelData` from a seed, with guard
+rails distilled from playtesting so every output is sound: a tapered descent +
+flat run-out, bounded curvature, mostly-grass surfaces (never low-grip on a jump
+approach), at most one short chasm placed on the straightest nearby section with
+a boost approach + a full row of bounce pads (and falling in always respawns you
+across — never a soft-lock), sparse short cliffs, and collectibles/obstacles kept
+off the chasm. Swapping levels rebuilds the Rapier world and the runner.
+
 ## Tuning knobs
 
 Gameplay constants live at the top of `PandaController.ts` (speed, steering

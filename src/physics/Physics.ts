@@ -13,14 +13,25 @@ export class Physics {
   RAPIER!: RapierNS;
   world!: RAPIER.World;
   private eventQueue!: RAPIER.EventQueue;
+  private gravityY = -30;
 
   /** Default down-slope gravity; tuned a bit stronger than Earth for snappy feel. */
   async init(gravityY = -30): Promise<void> {
     await RAPIER.init();
     this.RAPIER = RAPIER;
+    this.gravityY = gravityY;
     this.world = new RAPIER.World({ x: 0, y: gravityY, z: 0 });
     this.world.timestep = 1 / 60;
     this.eventQueue = new RAPIER.EventQueue(true);
+  }
+
+  /** Drop the whole world (all bodies/colliders) and start fresh — used when
+   * swapping levels. */
+  reset(): void {
+    this.world.free();
+    this.world = new this.RAPIER.World({ x: 0, y: this.gravityY, z: 0 });
+    this.world.timestep = 1 / 60;
+    this.eventQueue = new this.RAPIER.EventQueue(true);
   }
 
   step(): void {

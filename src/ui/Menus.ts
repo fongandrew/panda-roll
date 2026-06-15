@@ -2,6 +2,7 @@ import type { ScoreBreakdown } from '../scoring/Scoring';
 
 export interface MenuCallbacks {
   onStart: () => void;
+  onRandom: () => void;
   onResume: () => void;
   onRestart: () => void;
   onQuit: () => void;
@@ -49,8 +50,10 @@ export class Menus {
       <p class="hint">Keyboard: A/D or ← → to steer · Space to jump · Esc to pause<br/>
       Touch: drag lower-left to steer · tap JUMP · pause top-center</p>
       <button class="btn" id="title-start">Tap to Start</button>
+      <button class="btn secondary" id="title-random">🎲 Random Level</button>
     `;
     (el.querySelector('#title-start') as HTMLElement).addEventListener('click', () => this.cb.onStart());
+    (el.querySelector('#title-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
     return el;
   }
 
@@ -76,9 +79,11 @@ export class Menus {
       <h2>Finish! 🎉</h2>
       <div class="breakdown" id="result-breakdown"></div>
       <button class="btn" id="result-retry">Retry</button>
+      <button class="btn secondary" id="result-random">🎲 Random Level</button>
       <button class="btn secondary" id="result-quit">Quit to Menu</button>
     `;
     (el.querySelector('#result-retry') as HTMLElement).addEventListener('click', () => this.cb.onRestart());
+    (el.querySelector('#result-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
     (el.querySelector('#result-quit') as HTMLElement).addEventListener('click', () => this.cb.onQuit());
     return el;
   }
