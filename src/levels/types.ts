@@ -99,6 +99,13 @@ export interface LevelData {
   gaps: Gap[];
   /** How high (world units) the grassy side hills rise at the track edge. */
   bankHeight: number;
+  /**
+   * Control-point index of the finish line. Control points beyond it form a
+   * flat run-out plateau so the panda rolls out instead of off the edge.
+   * Placements use playable t (0..1 = start..finish); the runner maps them onto
+   * the spline so the run-out doesn't shift content.
+   */
+  finishControlIndex: number;
   /** Number of evenly spaced respawn checkpoints along the course. */
   checkpointCount: number;
 }

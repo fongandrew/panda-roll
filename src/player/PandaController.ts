@@ -48,7 +48,6 @@ const JUMP_SPEED = 12.5;
 const BOUNCE_SPEED = 21;
 const RESPAWN_TIME = 0.9;
 const KILL_DROP = 6; // height below surface that counts as a fall
-const FINISH_T = 0.992;
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -303,7 +302,7 @@ export class PandaController {
     }
 
     // --- Finish ------------------------------------------------------------
-    if (!this.finished && proj.t >= FINISH_T) {
+    if (!this.finished && proj.t >= this.world.finishT - 0.002) {
       this.finished = true;
       this.events.onFinish();
     }

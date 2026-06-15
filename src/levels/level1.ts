@@ -14,7 +14,8 @@ import type {
 // just a couple of open cliffs and one chasm to jump. The pace rises toward the
 // finish via a steepening grade (§2).
 
-const N = 22;
+const DESC = 22; // descent control points (0..DESC); the finish is at DESC
+const PLATEAU = 4; // flat run-out points beyond the finish
 const controlPoints: Vec3Lit[] = [];
 const halfWidths: number[] = [];
 const banks: number[] = [];
@@ -22,8 +23,8 @@ const banks: number[] = [];
 {
   let y = 96;
   let z = 0;
-  for (let i = 0; i <= N; i++) {
-    const p = i / N;
+  for (let i = 0; i <= DESC; i++) {
+    const p = i / DESC;
     // Two combined sines: broad S-curves plus tighter switchbacks late.
     const x = 24 * Math.sin(p * Math.PI * 3.1) + 11 * Math.sin(p * Math.PI * 6.5 + 0.8);
     controlPoints.push({ x, y, z });
@@ -32,21 +33,42 @@ const banks: number[] = [];
     let hw = 6.5;
     if (p > 0.56 && p < 0.68) hw = 11; // branch: room for two lanes
     else if (p > 0.72 && p < 0.82) hw = 4.8; // tight switchback
-    else if (p > 0.9) hw = 7.5; // open finish straight
+    else if (p > 0.86) hw = 8; // open finish straight
     halfWidths.push(hw);
 
-    // Advance downhill; grade steepens so the bottom is genuinely fast (§2).
-    const grade = 0.11 + p * 0.34;
+    // Advance downhill; grade steepens through the middle, then tapers to flat
+    // over the last stretch so the finish sits on level ground (§2).
+    const taper = p < 0.85 ? 1 : 1 - (p - 0.85) / 0.15;
+    const grade = (0.11 + p * 0.34) * taper;
     const dz = 30;
     z -= dz;
     y -= dz * grade;
   }
 
+  // Flat run-out plateau: continue the final heading at constant height so the
+  // panda rolls out onto level ground past the finish instead of off a ledge.
+  const last = controlPoints[DESC];
+  const prev = controlPoints[DESC - 1];
+  const dx = last.x - prev.x;
+  const dz = last.z - prev.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  let px = last.x;
+  let pz = last.z;
+  for (let k = 1; k <= PLATEAU; k++) {
+    px += ux * 28;
+    pz += uz * 28;
+    controlPoints.push({ x: px, y, z: pz }); // y held flat
+    halfWidths.push(10); // wide, open finish plateau
+  }
+
   // Banking: tilt into the turns based on discrete heading change.
-  for (let i = 0; i <= N; i++) {
+  const M = controlPoints.length - 1;
+  for (let i = 0; i <= M; i++) {
     const a = controlPoints[Math.max(0, i - 1)];
     const b = controlPoints[i];
-    const c = controlPoints[Math.min(N, i + 1)];
+    const c = controlPoints[Math.min(M, i + 1)];
     const inDir = { x: b.x - a.x, z: b.z - a.z };
     const outDir = { x: c.x - b.x, z: c.z - b.z };
     const cross = inDir.x * outDir.z - inDir.z * outDir.x;
@@ -116,6 +138,7 @@ export const LEVEL_1: LevelData = {
   halfWidths,
   banks,
   bankHeight: 9,
+  finishControlIndex: DESC,
   openEdges,
   gaps: [GAP],
   // Natural surfaces — mostly grass, with a few meaningful patches (not a

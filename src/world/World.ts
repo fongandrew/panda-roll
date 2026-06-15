@@ -53,6 +53,8 @@ export class World {
   readonly bouncePads: BouncePad[] = [];
   readonly obstacleHandles = new Set<number>();
   readonly bouncePadRadius = 2.2;
+  /** Spline arc-length t of the finish line (run-out plateau lies beyond it). */
+  readonly finishT: number;
 
   private checkpoints: Checkpoint[] = [];
   private collectMeshes = new Map<CollectibleTier, THREE.InstancedMesh>();
@@ -65,6 +67,12 @@ export class World {
   ) {
     this.spline = new TrackSpline(level.controlPoints, level.halfWidths, level.banks);
     this.rampDirty = level.ramps;
+    // The finish line sits at a control point; everything beyond it is a flat
+    // run-out. Content is authored in "playable" space (0..1 = start..finish);
+    // toSplineT maps that onto the arc-length spline so the run-out doesn't
+    // shift placements.
+    const fp = level.controlPoints[level.finishControlIndex];
+    this.finishT = this.spline.project(new THREE.Vector3(fp.x, fp.y, fp.z)).t;
     this.buildTrack();
     this.buildFlanks();
     this.buildCheckpoints();
@@ -76,13 +84,24 @@ export class World {
     this.buildStartFinish();
   }
 
-  /** Height the surface is raised at (t, lateralNorm) by any ramp. */
+  /** Playable t (0..1, start..finish) -> spline arc-length t. */
+  private toSplineT(playT: number): number {
+    return playT * this.finishT;
+  }
+
+  /** Spline arc-length t -> playable t. */
+  private toPlayT(splineT: number): number {
+    return this.finishT > 0 ? splineT / this.finishT : splineT;
+  }
+
+  /** Height the surface is raised at (spline t, lateralNorm) by any ramp. */
   private rampHeight(t: number, lateralNorm: number): number {
+    const pt = this.toPlayT(t);
     let h = 0;
     for (const r of this.rampDirty) {
       const half = r.length / 2;
-      if (t < r.t - half || t > r.t + half) continue;
-      const along = (t - (r.t - half)) / r.length; // 0..1
+      if (pt < r.t - half || pt > r.t + half) continue;
+      const along = (pt - (r.t - half)) / r.length; // 0..1
       const latDist = Math.abs(lateralNorm - r.lateral);
       if (latDist > r.width) continue;
       const latFall = 1 - smoothstep(latDist / r.width);
@@ -96,17 +115,19 @@ export class World {
   }
 
   private isOpenEdge(t: number, side: 'left' | 'right'): boolean {
+    const pt = this.toPlayT(t);
     for (const e of this.level.openEdges) {
-      if (t < e.tStart || t > e.tEnd) continue;
+      if (pt < e.tStart || pt > e.tEnd) continue;
       if (e.side === 'both' || e.side === side) return true;
     }
     return false;
   }
 
-  /** True when (t) is over a chasm in the floor. */
+  /** True when (spline t) is over a chasm in the floor. */
   isOverGap(t: number): boolean {
+    const pt = this.toPlayT(t);
     for (const g of this.level.gaps) {
-      if (t >= g.tStart && t <= g.tEnd) return true;
+      if (pt >= g.tStart && pt <= g.tEnd) return true;
     }
     return false;
   }
@@ -127,9 +148,10 @@ export class World {
   }
 
   getSurfaceAt(t: number, lateralNorm: number): SurfaceMaterial {
+    const pt = this.toPlayT(t);
     let id: SurfaceId = 'grass';
     for (const z of this.level.surfaceZones) {
-      if (t < z.tStart || t > z.tEnd) continue;
+      if (pt < z.tStart || pt > z.tEnd) continue;
       const lo = z.lateralMin ?? -1;
       const hi = z.lateralMax ?? 1;
       if (lateralNorm < lo || lateralNorm > hi) continue;
@@ -307,7 +329,7 @@ export class World {
   private buildCheckpoints(): void {
     const n = this.level.checkpointCount;
     for (let i = 0; i <= n; i++) {
-      const t = i / n;
+      const t = this.toSplineT(i / n); // spline-space, evenly over the playable course
       const frame = this.spline.frameAt(t);
       const pos = frame.pos.clone().addScaledVector(frame.up, 1.0);
       this.checkpoints.push({ t, pos, frame });
@@ -327,8 +349,10 @@ export class World {
       else break;
     }
     for (const g of this.level.gaps) {
-      if (fallT >= g.tStart - 0.02 && fallT <= g.tEnd + 0.08) {
-        t = g.exitT;
+      const gs = this.toSplineT(g.tStart);
+      const ge = this.toSplineT(g.tEnd);
+      if (fallT >= gs - 0.02 && fallT <= ge + 0.08) {
+        t = this.toSplineT(g.exitT);
         break;
       }
     }
@@ -343,7 +367,7 @@ export class World {
   }
 
   finishPos(): THREE.Vector3 {
-    const fr = this.spline.frameAt(1);
+    const fr = this.spline.frameAt(this.finishT);
     return fr.pos.clone().addScaledVector(fr.up, 1);
   }
 
@@ -354,11 +378,12 @@ export class World {
     const RAPIER = this.physics.RAPIER;
 
     for (const o of this.level.obstacles) {
-      const fr = this.spline.frameAt(o.t);
+      const ot = this.toSplineT(o.t);
+      const fr = this.spline.frameAt(ot);
       const base = fr.pos
         .clone()
         .addScaledVector(fr.right, o.lateral * fr.halfWidth)
-        .addScaledVector(fr.up, this.rampHeight(o.t, o.lateral));
+        .addScaledVector(fr.up, this.rampHeight(ot, o.lateral));
 
       let mesh: THREE.Mesh;
       let colliderDesc: RAPIER.ColliderDesc;
@@ -426,11 +451,12 @@ export class World {
       roughness: 0.5,
     });
     for (const b of this.level.bouncePads) {
-      const fr = this.spline.frameAt(b.t);
+      const bt = this.toSplineT(b.t);
+      const fr = this.spline.frameAt(bt);
       const pos = fr.pos
         .clone()
         .addScaledVector(fr.right, b.lateral * fr.halfWidth)
-        .addScaledVector(fr.up, this.rampHeight(b.t, b.lateral) + 0.25);
+        .addScaledVector(fr.up, this.rampHeight(bt, b.lateral) + 0.25);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(this.bouncePadRadius, this.bouncePadRadius * 1.1, 0.5, 18), mat);
       const m = new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent);
       mesh.quaternion.setFromRotationMatrix(m);
@@ -482,8 +508,9 @@ export class World {
     }
 
     for (const c of this.level.collectibles) {
-      const fr = this.spline.frameAt(c.t);
-      const surfH = this.rampHeight(c.t, c.lateral);
+      const ct = this.toSplineT(c.t);
+      const fr = this.spline.frameAt(ct);
+      const surfH = this.rampHeight(ct, c.lateral);
       const pos = fr.pos
         .clone()
         .addScaledVector(fr.right, c.lateral * fr.halfWidth)
@@ -657,8 +684,10 @@ export class World {
         }
         return pts;
       };
-      const topA = edgeTops(g.tStart);
-      const topB = edgeTops(g.tEnd);
+      const gs = this.toSplineT(g.tStart);
+      const ge = this.toSplineT(g.tEnd);
+      const topA = edgeTops(gs);
+      const topB = edgeTops(ge);
       const drop = (p: THREE.Vector3) => p.clone().setY(p.y - DEPTH);
 
       // Near & far walls (vertical curtains under the floor edge profile).
@@ -679,8 +708,8 @@ export class World {
       this.group.add(new THREE.Mesh(geom, rockMat));
 
       // River surface partway down the slot.
-      const frA = this.spline.frameAt(g.tStart);
-      const frB = this.spline.frameAt(g.tEnd);
+      const frA = this.spline.frameAt(gs);
+      const frB = this.spline.frameAt(ge);
       const w0 = frA.pos.clone().addScaledVector(frA.right, -W * frA.halfWidth).setY(frA.pos.y - WATER);
       const w1 = frA.pos.clone().addScaledVector(frA.right, W * frA.halfWidth).setY(frA.pos.y - WATER);
       const w2 = frB.pos.clone().addScaledVector(frB.right, W * frB.halfWidth).setY(frB.pos.y - WATER);
@@ -728,8 +757,8 @@ export class World {
   }
 
   private buildStartFinish(): void {
-    this.gate(0.002, 0x55c2ff, 'start');
-    this.gate(0.998, 0x222222, 'finish');
+    this.gate(this.toSplineT(0.002), 0x55c2ff, 'start');
+    this.gate(this.finishT, 0x222222, 'finish');
   }
 
   /** Animate collectibles (spin + bob). */
