@@ -11,6 +11,7 @@ import { clamp, smoothstep } from '../util/math';
 const BANK_OUTER = 2.4; // lateralNorm the side hills extend to
 const CLIFF_DROP = 38; // how far an open edge falls away
 const FLANK_OUTER = 9; // lateralNorm the (visual) mountainside extends to
+const GAP_HALF_NORM = 1.25; // chasm cuts only the central band; hills bridge across
 
 export interface CollectibleInstance {
   pos: THREE.Vector3;
@@ -120,6 +121,11 @@ export class World {
     return this.level.bankHeight * f * f; // grassy hill
   }
 
+  /** Total surface height at (t, lateralNorm): ramp on the playable band, hill/cliff beyond. */
+  private surfaceHeight(t: number, lateralNorm: number): number {
+    return Math.abs(lateralNorm) <= 1 ? this.rampHeight(t, lateralNorm) : this.bankHeight(t, lateralNorm);
+  }
+
   getSurfaceAt(t: number, lateralNorm: number): SurfaceMaterial {
     let id: SurfaceId = 'grass';
     for (const z of this.level.surfaceZones) {
@@ -149,7 +155,7 @@ export class World {
       for (let c = 0; c < C; c++) {
         const lateralNorm = -BANK_OUTER + (2 * BANK_OUTER * c) / (C - 1);
         const playable = Math.abs(lateralNorm) <= 1;
-        const h = playable ? this.rampHeight(t, lateralNorm) : this.bankHeight(t, lateralNorm);
+        const h = this.surfaceHeight(t, lateralNorm);
         const v = fr.pos
           .clone()
           .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
@@ -172,10 +178,16 @@ export class World {
     }
 
     for (let s = 0; s < S - 1; s++) {
-      // Skip the whole cross-section across a chasm so there is a real hole.
+      // Over a chasm, cut only the central band so the side hills bridge across
+      // (keeps the valley visually continuous; the chasm is a slot in the floor).
       const tMid = (s + 0.5) / (S - 1);
-      if (this.isOverGap(tMid)) continue;
+      const overGap = this.isOverGap(tMid);
       for (let c = 0; c < C - 1; c++) {
+        if (overGap) {
+          const lnc = -BANK_OUTER + (2 * BANK_OUTER * c) / (C - 1);
+          const lnc1 = -BANK_OUTER + (2 * BANK_OUTER * (c + 1)) / (C - 1);
+          if (Math.abs((lnc + lnc1) / 2) < GAP_HALF_NORM) continue;
+        }
         const a = s * C + c;
         const b = a + 1;
         const d = a + C;
@@ -601,7 +613,7 @@ export class World {
     this.group.add(ground);
   }
 
-  /** Rock cliff faces walling each chasm, with a river running at the bottom. */
+  /** Rock cliff faces walling each chasm slot, with a river at the bottom. */
   private buildGaps(): void {
     const rockMat = new THREE.MeshStandardMaterial({
       color: 0x5b5048,
@@ -615,37 +627,50 @@ export class World {
       opacity: 0.85,
       roughness: 0.25,
     });
-    const DEPTH = 26; // how deep the chasm cuts
-    const WATER = 9; // river sits this far below the lip
+    const DEPTH = 24; // how deep the chasm cuts below the lip
+    const WATER = 8; // river sits this far below the lip
+    const W = GAP_HALF_NORM; // walls align with the cut floor edge
 
     for (const g of this.level.gaps) {
-      const frA = this.spline.frameAt(g.tStart);
-      const frB = this.spline.frameAt(g.tEnd);
-      const W = BANK_OUTER; // walls span the full valley width
-
-      // Lip corners (near/far × left/right) and the matching bottoms.
-      const topNL = frA.pos.clone().addScaledVector(frA.right, -W * frA.halfWidth);
-      const topNR = frA.pos.clone().addScaledVector(frA.right, W * frA.halfWidth);
-      const topFL = frB.pos.clone().addScaledVector(frB.right, -W * frB.halfWidth);
-      const topFR = frB.pos.clone().addScaledVector(frB.right, W * frB.halfWidth);
-      const down = new THREE.Vector3(0, -DEPTH, 0);
-      const botNL = topNL.clone().add(down);
-      const botNR = topNR.clone().add(down);
-      const botFL = topFL.clone().add(down);
-      const botFR = topFR.clone().add(down);
-
       const positions: number[] = [];
       const indices: number[] = [];
-      const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => {
+      const addQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => {
         const base = positions.length / 3;
         for (const v of [a, b, c, d]) positions.push(v.x, v.y, v.z);
         indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       };
-      quad(topNL, topNR, botNR, botNL); // near wall
-      quad(topFR, topFL, botFL, botFR); // far wall
-      quad(topFL, topNL, botNL, botFL); // left wall
-      quad(topNR, topFR, botFR, botNR); // right wall
-      quad(botNL, botNR, botFR, botFL); // bottom
+
+      // Sample the floor top profile across the slot at the near (A) and far (B)
+      // edges so the wall tops meet the track floor exactly.
+      const cols = 8;
+      const edgeTops = (t: number): THREE.Vector3[] => {
+        const fr = this.spline.frameAt(t);
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= cols; i++) {
+          const ln = -W + (2 * W * i) / cols;
+          pts.push(
+            fr.pos
+              .clone()
+              .addScaledVector(fr.right, ln * fr.halfWidth)
+              .addScaledVector(fr.up, this.surfaceHeight(t, ln)),
+          );
+        }
+        return pts;
+      };
+      const topA = edgeTops(g.tStart);
+      const topB = edgeTops(g.tEnd);
+      const drop = (p: THREE.Vector3) => p.clone().setY(p.y - DEPTH);
+
+      // Near & far walls (vertical curtains under the floor edge profile).
+      for (let i = 0; i < cols; i++) {
+        addQuad(topA[i], topA[i + 1], drop(topA[i + 1]), drop(topA[i]));
+        addQuad(topB[i + 1], topB[i], drop(topB[i]), drop(topB[i + 1]));
+      }
+      // Side walls connecting near to far at each slot edge.
+      addQuad(topB[0], topA[0], drop(topA[0]), drop(topB[0]));
+      addQuad(topA[cols], topB[cols], drop(topB[cols]), drop(topA[cols]));
+      // Bottom.
+      addQuad(drop(topA[0]), drop(topA[cols]), drop(topB[cols]), drop(topB[0]));
 
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -653,11 +678,13 @@ export class World {
       geom.computeVertexNormals();
       this.group.add(new THREE.Mesh(geom, rockMat));
 
-      // River surface partway down.
-      const w0 = topNL.clone().setY(topNL.y - WATER);
-      const w1 = topNR.clone().setY(topNR.y - WATER);
-      const w2 = topFR.clone().setY(topFR.y - WATER);
-      const w3 = topFL.clone().setY(topFL.y - WATER);
+      // River surface partway down the slot.
+      const frA = this.spline.frameAt(g.tStart);
+      const frB = this.spline.frameAt(g.tEnd);
+      const w0 = frA.pos.clone().addScaledVector(frA.right, -W * frA.halfWidth).setY(frA.pos.y - WATER);
+      const w1 = frA.pos.clone().addScaledVector(frA.right, W * frA.halfWidth).setY(frA.pos.y - WATER);
+      const w2 = frB.pos.clone().addScaledVector(frB.right, W * frB.halfWidth).setY(frB.pos.y - WATER);
+      const w3 = frB.pos.clone().addScaledVector(frB.right, -W * frB.halfWidth).setY(frB.pos.y - WATER);
       const wpos: number[] = [];
       for (const v of [w0, w1, w2, w3]) wpos.push(v.x, v.y, v.z);
       const wgeom = new THREE.BufferGeometry();
@@ -674,35 +701,30 @@ export class World {
     const postH = 6.5;
     const postOff = hw + 0.8;
     const postMat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
-    // Orient the whole arch to the track frame so it doesn't misalign on banks.
-    const quat = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent),
-    );
-
-    const addPart = (geo: THREE.BufferGeometry, mat: THREE.Material, upH: number, latOff = 0) => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.quaternion.copy(quat);
-      mesh.position.copy(
-        fr.pos.clone().addScaledVector(fr.right, latOff).addScaledVector(fr.up, upH),
-      );
-      mesh.castShadow = true;
-      this.group.add(mesh);
-    };
-
-    // Two posts.
-    const postGeo = new THREE.BoxGeometry(0.6, postH, 0.6);
-    addPart(postGeo, postMat, postH / 2, -postOff);
-    addPart(postGeo, postMat, postH / 2, postOff);
-    // Crossbeam connecting the post tops.
-    const span = postOff * 2 + 0.6;
-    addPart(new THREE.BoxGeometry(span, 0.6, 0.6), postMat, postH, 0);
-    // Banner hanging just under the beam, spanning between the posts.
     const bannerMat = new THREE.MeshStandardMaterial({
       color: label === 'finish' ? 0xffffff : color,
       roughness: 0.5,
       emissive: label === 'finish' ? 0x111111 : 0x000000,
     });
-    addPart(new THREE.BoxGeometry(postOff * 2 - 0.4, 1.6, 0.2), bannerMat, postH - 1.1, 0);
+
+    // Build the arch in LOCAL space (x = right, y = up, z = along track), then
+    // place/orient the whole group, so the parts are always connected.
+    const arch = new THREE.Group();
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, 0);
+      mesh.castShadow = true;
+      arch.add(mesh);
+    };
+    const postGeo = new THREE.BoxGeometry(0.6, postH, 0.6);
+    add(postGeo, postMat, -postOff, postH / 2);
+    add(postGeo, postMat, postOff, postH / 2);
+    add(new THREE.BoxGeometry(postOff * 2 + 0.6, 0.6, 0.6), postMat, 0, postH); // crossbeam
+    add(new THREE.BoxGeometry(postOff * 2 - 0.4, 1.6, 0.2), bannerMat, 0, postH - 1.1); // banner
+
+    arch.position.copy(fr.pos);
+    arch.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent));
+    this.group.add(arch);
   }
 
   private buildStartFinish(): void {

@@ -56,9 +56,10 @@ const banks: number[] = [];
   }
 }
 
-// The single chasm to jump (a launch ramp sits just before it). Falling in
-// respawns you on the far side (§5).
-const GAP: Gap = { tStart: 0.5, tEnd: 0.515, exitT: 0.535 };
+// The single chasm to jump — kept short, with a boost strip + kicker ramp right
+// before it so a centered approach clears it comfortably. Falling in respawns
+// you on the far side (§5).
+const GAP: Gap = { tStart: 0.5, tEnd: 0.506, exitT: 0.52 };
 
 // Sparse open cliffs — the only spots where the side hills don't catch you.
 const openEdges: OpenEdge[] = [
@@ -82,7 +83,7 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.23, lateral: 0.92, tier: 'food' }, // out toward the right cliff
   { t: 0.25, lateral: 0.85, tier: 'food' },
   { t: 0.32, lateral: -0.8, tier: 'food' },
-  { t: 0.46, lateral: -0.8, tier: 'food' }, // ice corner
+  { t: 0.41, lateral: -0.6, tier: 'food' }, // before the jump approach
   { t: 0.62, lateral: -0.85, tier: 'food' }, // collectible side of the branch
   { t: 0.65, lateral: -0.8, tier: 'food' },
   { t: 0.77, lateral: 0.55, tier: 'food' }, // inside line of the switchback
@@ -118,25 +119,27 @@ export const LEVEL_1: LevelData = {
   openEdges,
   gaps: [GAP],
   // Natural surfaces — mostly grass, with a few meaningful patches (not a
-  // rainbow). Each is a real line-choice: a fast stone path, a risky ice
-  // corner, a boost reward lane, sticky mud, and slippery leaves.
+  // rainbow). Each is a real line-choice: a fast stone path, a boost reward
+  // lane, a risky ice corner, sticky mud, and slippery leaves. The jump
+  // approach is grass + boost (grippy & fast) so the chasm is fair.
   surfaceZones: [
     { tStart: 0.08, tEnd: 0.16, surface: 'stone' },
-    { tStart: 0.36, tEnd: 0.42, surface: 'gravel' },
-    { tStart: 0.45, tEnd: 0.52, surface: 'ice' }, // risk corner before the jump
-    { tStart: 0.58, tEnd: 0.66, lateralMin: 0.2, lateralMax: 1, surface: 'boost' }, // branch
-    { tStart: 0.66, tEnd: 0.72, surface: 'mud' },
-    { tStart: 0.72, tEnd: 0.82, surface: 'leaves' }, // slippery switchback
+    { tStart: 0.34, tEnd: 0.4, surface: 'gravel' },
+    { tStart: 0.45, tEnd: 0.49, surface: 'boost' }, // speed into the jump
+    { tStart: 0.58, tEnd: 0.64, lateralMin: 0.2, lateralMax: 1, surface: 'boost' }, // branch
+    { tStart: 0.66, tEnd: 0.72, surface: 'ice' }, // risk corner
+    { tStart: 0.74, tEnd: 0.82, surface: 'leaves' }, // slippery switchback
+    { tStart: 0.86, tEnd: 0.9, surface: 'mud' },
     { tStart: 0.94, tEnd: 1.0, surface: 'stone' }, // finish straight
   ],
   ramps: [
     { t: 0.31, lateral: 0.0, length: 0.03, rise: 2.6, width: 0.5 },
-    { t: 0.485, lateral: 0.0, length: 0.02, rise: 3.4, width: 0.7 }, // launch over the chasm
+    { t: 0.494, lateral: 0.0, length: 0.016, rise: 4.5, width: 0.9 }, // kicker over the chasm
     { t: 0.82, lateral: 0.0, length: 0.045, rise: 4.2, width: 0.6 },
   ],
   bouncePads: [
-    { t: 0.55, lateral: 0.0 }, // help across / out of the chasm landing
-    { t: 0.78, lateral: 0.4 },
+    { t: 0.7, lateral: -0.4 },
+    { t: 0.88, lateral: 0.3 },
   ],
   collectibles,
   obstacles,

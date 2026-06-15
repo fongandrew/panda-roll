@@ -115,6 +115,22 @@ export class PandaController {
     this.respawnTimer = 0;
     this.airTime = 0;
     this.sampleHint = -1;
+    // Refresh state immediately so the camera snap/clamp use the start position
+    // (controller.update only runs once play begins).
+    this.state = {
+      ...this.state,
+      pos: p.clone(),
+      quat: new THREE.Quaternion(),
+      velocity: new THREE.Vector3(),
+      speed: 0,
+      speed01: 0,
+      grounded: true,
+      airborne: false,
+      t: 0,
+      surface: this.world.getSurfaceAt(0, 0),
+      finished: false,
+      respawning: false,
+    };
   }
 
   private teleport(p: THREE.Vector3): void {

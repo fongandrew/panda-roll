@@ -59,6 +59,7 @@ export class ChaseCamera {
     speed01: number,
     frame: Frame,
     nudge: { x: number; y: number },
+    resolve?: (camPos: THREE.Vector3, ballPos: THREE.Vector3) => void,
   ): void {
     // Smooth the travel direction from velocity (fall back to track tangent).
     const horiz = velocity.clone();
@@ -97,6 +98,9 @@ export class ChaseCamera {
       this.camera.position.z += (Math.random() - 0.5) * s;
       this.shake = Math.max(0, this.shake - dt * 3);
     }
+
+    // Keep the camera out of geometry (walls/hills) and above the track.
+    resolve?.(this.camera.position, ballPos);
 
     this.camera.lookAt(this.lookTarget);
 

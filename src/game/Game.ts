@@ -162,6 +162,46 @@ export class Game {
     requestAnimationFrame((t) => this.tick(t));
   }
 
+  private camHint = -1;
+
+  /**
+   * Keep the chase cam from clipping: pull it in front of any wall/hill between
+   * the ball and the camera, and never let it drop below the nearby track
+   * surface (fixes the under-track view on start/retry and behind-wall clipping).
+   */
+  private resolveCamera(camPos: THREE.Vector3, ballPos: THREE.Vector3): void {
+    const RAPIER = this.physics.RAPIER;
+    const origin = ballPos.clone().addScaledVector(new THREE.Vector3(0, 1, 0), 0.8);
+    const toCam = camPos.clone().sub(origin);
+    const dist = toCam.length();
+    if (dist > 0.01) {
+      const dir = toCam.multiplyScalar(1 / dist);
+      const ray = new RAPIER.Ray(
+        { x: origin.x, y: origin.y, z: origin.z },
+        { x: dir.x, y: dir.y, z: dir.z },
+      );
+      const hit = this.physics.world.castRay(
+        ray,
+        dist,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        this.controller.body,
+      );
+      if (hit && hit.timeOfImpact < dist) {
+        const d = Math.max(1.5, hit.timeOfImpact - 0.4);
+        camPos.copy(origin).addScaledVector(dir, d);
+      }
+    }
+
+    // Clamp above the local track surface.
+    const proj = this.world.spline.project(camPos, this.camHint);
+    this.camHint = proj.sampleIndex;
+    const minY = proj.surfacePoint.y + 3;
+    if (camPos.y < minY) camPos.y = minY;
+  }
+
   private makeSkyTexture(top: number, bottom: number): THREE.Texture {
     const canvas = document.createElement('canvas');
     canvas.width = 2;
@@ -324,6 +364,7 @@ export class Game {
       s.speed01,
       this.world.spline.frameAt(s.t),
       this.input.cameraNudge,
+      (camPos, ballPos) => this.resolveCamera(camPos, ballPos),
     );
 
     // Sun follows the ball so the shadow frustum stays tight.
