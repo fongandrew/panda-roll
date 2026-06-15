@@ -67,8 +67,12 @@ export class Game {
     this.renderer.shadowMap.enabled = !this.isMobile;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    this.scene.background = new THREE.Color(0x9ad0ef);
-    this.scene.fog = new THREE.Fog(0x9ad0ef, 80, 260);
+    // Gradient sky (deep blue up high -> pale haze at the horizon) plus fog in
+    // the horizon colour, so distant mountains fade in instead of ending in a
+    // hard edge against flat blue.
+    const horizon = 0xcfe6f2;
+    this.scene.background = this.makeSkyTexture(0x4f8fd0, horizon);
+    this.scene.fog = new THREE.Fog(horizon, 120, 460);
 
     // Lighting.
     const hemi = new THREE.HemisphereLight(0xcfeaff, 0x4a6b3f, 0.95);
@@ -156,6 +160,21 @@ export class Game {
 
     this.last = performance.now();
     requestAnimationFrame((t) => this.tick(t));
+  }
+
+  private makeSkyTexture(top: number, bottom: number): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 2;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#' + top.toString(16).padStart(6, '0'));
+    grad.addColorStop(1, '#' + bottom.toString(16).padStart(6, '0'));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 2, 256);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private onDeviceChange(device: string): void {

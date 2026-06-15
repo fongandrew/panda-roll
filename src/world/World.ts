@@ -10,6 +10,7 @@ import { clamp, smoothstep } from '../util/math';
 // that keep the ball on the track; only the authored open edges drop away.
 const BANK_OUTER = 2.4; // lateralNorm the side hills extend to
 const CLIFF_DROP = 38; // how far an open edge falls away
+const FLANK_OUTER = 9; // lateralNorm the (visual) mountainside extends to
 
 export interface CollectibleInstance {
   pos: THREE.Vector3;
@@ -64,6 +65,7 @@ export class World {
     this.spline = new TrackSpline(level.controlPoints, level.halfWidths, level.banks);
     this.rampDirty = level.ramps;
     this.buildTrack();
+    this.buildFlanks();
     this.buildCheckpoints();
     this.buildObstacles();
     this.buildBouncePads();
@@ -208,6 +210,86 @@ export class World {
       .setFriction(1.0)
       .setRestitution(0.0);
     this.physics.world.createCollider(desc, body);
+  }
+
+  /**
+   * Visual-only mountainsides extending from the side hills outward and down
+   * into the valley, so the track reads as carved into a mountain instead of
+   * floating in space. Shares its inner edge with the track ribbon's outer edge
+   * for a seamless join. No collider (the track ribbon already blocks falling).
+   */
+  private buildFlanks(): void {
+    const S = 200;
+    const FC = 8; // columns per side, from BANK_OUTER out to FLANK_OUTER
+    const grass = new THREE.Color(0x4f9a48);
+    const rock = new THREE.Color(0x6f6256);
+    const snow = new THREE.Color(0xeef2f6);
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    let base = 0;
+
+    for (const sideSign of [-1, 1]) {
+      const startIndex = base;
+      for (let s = 0; s < S; s++) {
+        const t = s / (S - 1);
+        const fr = this.spline.frameAt(t);
+        const innerH = this.bankHeight(t, sideSign * BANK_OUTER); // matches ribbon edge
+        for (let c = 0; c < FC; c++) {
+          const f = c / (FC - 1); // 0 at the hill edge, 1 at the far flank
+          const ln = BANK_OUTER + (FLANK_OUTER - BANK_OUTER) * f;
+          const d = ln - BANK_OUTER;
+          // Descend steeply from the hill edge, with rolling ridges + a few peaks.
+          const rolling =
+            7 * Math.sin(t * Math.PI * 9 + sideSign * 1.3) +
+            5 * Math.sin(d * 0.5 + t * 20) +
+            6 * Math.cos(t * Math.PI * 4 + sideSign);
+          let h = innerH - d * 9 + rolling * Math.min(1, f * 1.5);
+          // A distant rim rises back up to read as far peaks.
+          if (f > 0.7) h += (f - 0.7) * 70;
+          const p = fr.pos.clone().addScaledVector(fr.right, sideSign * ln * fr.halfWidth);
+          p.y = fr.pos.y + h;
+          positions.push(p.x, p.y, p.z);
+
+          // Colour by relative height: green low, rock mid, snow on the peaks.
+          const rel = h - innerH;
+          let col: THREE.Color;
+          if (rel > 18) col = rock.clone().lerp(snow, Math.min(1, (rel - 18) / 30));
+          else if (rel > -6) col = grass.clone().lerp(rock, Math.min(1, (rel + 6) / 24));
+          else col = grass.clone();
+          colors.push(col.r, col.g, col.b);
+        }
+      }
+      for (let s = 0; s < S - 1; s++) {
+        for (let c = 0; c < FC - 1; c++) {
+          const a = startIndex + s * FC + c;
+          const b = a + 1;
+          const dd = a + FC;
+          const e = dd + 1;
+          // Wind so normals face up regardless of side.
+          if (sideSign < 0) indices.push(a, dd, b, b, dd, e);
+          else indices.push(a, b, dd, b, e, dd);
+        }
+      }
+      base += S * FC;
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geom.setIndex(indices);
+    geom.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 1,
+      metalness: 0,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   private buildCheckpoints(): void {
@@ -432,9 +514,11 @@ export class World {
 
   private buildScenery(): void {
     const dummy = new THREE.Object3D();
+    const RAPIER = this.physics.RAPIER;
 
     // Bamboo forest growing up the grassy side hills (skipped at open cliffs so
-    // the fall spots read as gaps). Instanced for perf (§10).
+    // the fall spots read as gaps). Instanced for perf (§10). Stalks near the
+    // playable edge get a collider so rolling into them scrubs speed (§3/§5).
     const bambooCount = 420;
     const bambooGeo = new THREE.CylinderGeometry(0.16, 0.22, 6, 6);
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0x6fae3f, roughness: 0.9 });
@@ -445,17 +529,34 @@ export class World {
       const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
       if (this.isOpenEdge(t, side)) continue; // leave cliffs open
       const fr = this.spline.frameAt(t);
-      const lateralNorm = (side === 'left' ? -1 : 1) * (1.15 + Math.random() * 1.2);
+      const lateralNorm = (side === 'left' ? -1 : 1) * (1.12 + Math.random() * 1.2);
       const h = this.bankHeight(t, lateralNorm) + 2.4;
       const p = fr.pos
         .clone()
         .addScaledVector(fr.right, lateralNorm * fr.halfWidth)
         .addScaledVector(fr.up, h);
+      const scale = 0.7 + Math.random() * 1.6;
       dummy.position.copy(p);
       dummy.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * Math.PI, (Math.random() - 0.5) * 0.2);
-      dummy.scale.setScalar(0.7 + Math.random() * 1.6);
+      dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       bamboo.setMatrixAt(bi++, dummy.matrix);
+
+      // Collider for stalks close enough to the track to actually be hit.
+      if (Math.abs(lateralNorm) <= 1.6) {
+        const hh = 3 * scale;
+        const body = this.physics.world.createRigidBody(
+          RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z),
+        );
+        const col = this.physics.world.createCollider(
+          RAPIER.ColliderDesc.cylinder(hh, 0.3 * scale)
+            .setFriction(0.8)
+            .setRestitution(0.1)
+            .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+          body,
+        );
+        this.obstacleHandles.add(col.handle);
+      }
     }
     bamboo.count = bi;
     bamboo.castShadow = true;
@@ -500,64 +601,108 @@ export class World {
     this.group.add(ground);
   }
 
-  /** River/water visuals sitting below each chasm. */
+  /** Rock cliff faces walling each chasm, with a river running at the bottom. */
   private buildGaps(): void {
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x5b5048,
+      roughness: 1,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
     const waterMat = new THREE.MeshStandardMaterial({
       color: 0x3f7fb0,
       transparent: true,
-      opacity: 0.8,
-      roughness: 0.3,
+      opacity: 0.85,
+      roughness: 0.25,
     });
+    const DEPTH = 26; // how deep the chasm cuts
+    const WATER = 9; // river sits this far below the lip
+
     for (const g of this.level.gaps) {
+      const frA = this.spline.frameAt(g.tStart);
+      const frB = this.spline.frameAt(g.tEnd);
+      const W = BANK_OUTER; // walls span the full valley width
+
+      // Lip corners (near/far × left/right) and the matching bottoms.
+      const topNL = frA.pos.clone().addScaledVector(frA.right, -W * frA.halfWidth);
+      const topNR = frA.pos.clone().addScaledVector(frA.right, W * frA.halfWidth);
+      const topFL = frB.pos.clone().addScaledVector(frB.right, -W * frB.halfWidth);
+      const topFR = frB.pos.clone().addScaledVector(frB.right, W * frB.halfWidth);
+      const down = new THREE.Vector3(0, -DEPTH, 0);
+      const botNL = topNL.clone().add(down);
+      const botNR = topNR.clone().add(down);
+      const botFL = topFL.clone().add(down);
+      const botFR = topFR.clone().add(down);
+
       const positions: number[] = [];
       const indices: number[] = [];
-      const steps = 8;
-      const depth = 7;
-      for (let i = 0; i <= steps; i++) {
-        const t = g.tStart + (g.tEnd - g.tStart) * (i / steps);
-        const fr = this.spline.frameAt(t);
-        for (const ln of [-BANK_OUTER, BANK_OUTER]) {
-          const v = fr.pos
-            .clone()
-            .addScaledVector(fr.right, ln * fr.halfWidth)
-            .addScaledVector(fr.up, -depth);
-          positions.push(v.x, v.y, v.z);
-        }
-      }
-      for (let i = 0; i < steps; i++) {
-        const a = i * 2;
-        indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
-      }
+      const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => {
+        const base = positions.length / 3;
+        for (const v of [a, b, c, d]) positions.push(v.x, v.y, v.z);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      quad(topNL, topNR, botNR, botNL); // near wall
+      quad(topFR, topFL, botFL, botFR); // far wall
+      quad(topFL, topNL, botNL, botFL); // left wall
+      quad(topNR, topFR, botFR, botNR); // right wall
+      quad(botNL, botNR, botFR, botFL); // bottom
+
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geom.setIndex(indices);
       geom.computeVertexNormals();
-      const water = new THREE.Mesh(geom, waterMat);
-      this.group.add(water);
+      this.group.add(new THREE.Mesh(geom, rockMat));
+
+      // River surface partway down.
+      const w0 = topNL.clone().setY(topNL.y - WATER);
+      const w1 = topNR.clone().setY(topNR.y - WATER);
+      const w2 = topFR.clone().setY(topFR.y - WATER);
+      const w3 = topFL.clone().setY(topFL.y - WATER);
+      const wpos: number[] = [];
+      for (const v of [w0, w1, w2, w3]) wpos.push(v.x, v.y, v.z);
+      const wgeom = new THREE.BufferGeometry();
+      wgeom.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
+      wgeom.setIndex([0, 1, 2, 0, 2, 3]);
+      wgeom.computeVertexNormals();
+      this.group.add(new THREE.Mesh(wgeom, waterMat));
     }
   }
 
   private gate(t: number, color: number, label: 'start' | 'finish'): void {
     const fr = this.spline.frameAt(t);
+    const hw = fr.halfWidth;
+    const postH = 6.5;
+    const postOff = hw + 0.8;
     const postMat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
-    const postGeo = new THREE.BoxGeometry(0.5, 5, 0.5);
-    for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(postGeo, postMat);
-      post.position.copy(fr.pos.clone().addScaledVector(fr.right, side * (fr.halfWidth + 0.5)).addScaledVector(fr.up, 2.5));
-      this.group.add(post);
-    }
-    const banner = new THREE.Mesh(
-      new THREE.BoxGeometry(fr.halfWidth * 2 + 1.5, 1.4, 0.3),
-      new THREE.MeshStandardMaterial({
-        color: label === 'finish' ? 0xffffff : color,
-        roughness: 0.5,
-        emissive: label === 'finish' ? 0x222222 : 0x000000,
-      }),
+    // Orient the whole arch to the track frame so it doesn't misalign on banks.
+    const quat = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent),
     );
-    const m = new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent);
-    banner.quaternion.setFromRotationMatrix(m);
-    banner.position.copy(fr.pos.clone().addScaledVector(fr.up, 5));
-    this.group.add(banner);
+
+    const addPart = (geo: THREE.BufferGeometry, mat: THREE.Material, upH: number, latOff = 0) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.quaternion.copy(quat);
+      mesh.position.copy(
+        fr.pos.clone().addScaledVector(fr.right, latOff).addScaledVector(fr.up, upH),
+      );
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    };
+
+    // Two posts.
+    const postGeo = new THREE.BoxGeometry(0.6, postH, 0.6);
+    addPart(postGeo, postMat, postH / 2, -postOff);
+    addPart(postGeo, postMat, postH / 2, postOff);
+    // Crossbeam connecting the post tops.
+    const span = postOff * 2 + 0.6;
+    addPart(new THREE.BoxGeometry(span, 0.6, 0.6), postMat, postH, 0);
+    // Banner hanging just under the beam, spanning between the posts.
+    const bannerMat = new THREE.MeshStandardMaterial({
+      color: label === 'finish' ? 0xffffff : color,
+      roughness: 0.5,
+      emissive: label === 'finish' ? 0x111111 : 0x000000,
+    });
+    addPart(new THREE.BoxGeometry(postOff * 2 - 0.4, 1.6, 0.2), bannerMat, postH - 1.1, 0);
   }
 
   private buildStartFinish(): void {
