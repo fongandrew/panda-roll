@@ -39,8 +39,8 @@ export interface ControllerState {
 // even at speed, so 7-year-olds can keep it on the track.
 const MAX_SPEED = 28; // reference top speed for normalization & FX
 const MAX_STEER_SPEED = 30; // speed at which authority bottoms out
-const MIN_AUTHORITY = 0.5; // floor so steering always responds, even fast
-const BASE_AUTHORITY = 42; // lateral steering acceleration (responsive)
+const MIN_AUTHORITY = 0.34; // floor so steering still responds at speed
+const BASE_AUTHORITY = 36; // lateral steering acceleration (between old & snappy)
 const AIR_CONTROL = 0.2; // minimal air steer nudge (§2)
 const BASE_TARGET_SPEED = 11; // pace target at the top of the hill
 const TARGET_SPEED_RAMP = 8; // added across the run -> a bit faster by the bottom
