@@ -20,6 +20,8 @@ export class Panda {
   private eyeL: THREE.Mesh;
   private eyeR: THREE.Mesh;
   private mouth: THREE.Mesh;
+  private frown: THREE.Mesh;
+  private basePupilX = BALL_RADIUS * 0.33;
 
   private squash = new THREE.Vector3(1, 1, 1);
   private squashVel = new THREE.Vector3(0, 0, 0);
@@ -66,44 +68,49 @@ export class Panda {
       blob(pad, sx * R * 0.52, R * 0.82, R * 0.14, R * 0.17, R * 0.17, R * 0.1);
     }
 
-    // Black shoulder band linking the arms over the top-front (panda "saddle").
-    blob(black, 0, R * 0.52, R * 0.46, R * 0.72, R * 0.32, R * 0.42);
-
-    // Front arms hugging the belly (shoulder + paw + pad), tucked & curled.
+    // Four limbs only — two front paws (hands) hugging the belly low-front, two
+    // hind feet tucked at the bottom — so it clearly reads as hands + feet.
     for (const sx of [-1, 1]) {
-      blob(black, sx * R * 0.62, R * 0.12, R * 0.42, R * 0.4, R * 0.5, R * 0.42); // upper arm
-      blob(black, sx * R * 0.42, -R * 0.46, R * 0.72, R * 0.34, R * 0.32, R * 0.36); // paw
-      blob(pad, sx * R * 0.42, -R * 0.5, R * 0.94, R * 0.15, R * 0.15, R * 0.08); // paw pad
+      blob(black, sx * R * 0.45, -R * 0.42, R * 0.72, R * 0.33, R * 0.31, R * 0.34); // hand
+      blob(pad, sx * R * 0.45, -R * 0.46, R * 0.92, R * 0.13, R * 0.12, R * 0.07); // paw pad
     }
-
-    // Hind feet tucked up at the bottom (curled), with soles showing.
     for (const sx of [-1, 1]) {
-      blob(black, sx * R * 0.5, -R * 0.66, R * 0.34, R * 0.38, R * 0.34, R * 0.44); // foot
-      blob(pad, sx * R * 0.5, -R * 0.58, R * 0.62, R * 0.2, R * 0.17, R * 0.1); // sole
+      blob(black, sx * R * 0.52, -R * 0.66, R * 0.34, R * 0.36, R * 0.32, R * 0.42); // foot
+      blob(pad, sx * R * 0.52, -R * 0.58, R * 0.62, R * 0.18, R * 0.15, R * 0.09); // sole
     }
 
     // Little tail at the back.
     blob(white, 0, -R * 0.42, -R * 0.86, R * 0.2, R * 0.18, R * 0.18);
 
-    // Face (billboarded). Built facing +Z.
-    const eyePatch = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
-    const sclera = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
+    // --- Face (built facing +Z) ---
+    const eyePatch = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 });
+    const sclera = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.25 });
+    const hiMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
     const noseMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.5 });
 
-    const patchGeo = new THREE.SphereGeometry(R * 0.3, 14, 10);
-    const eyeGeo = new THREE.SphereGeometry(R * 0.17, 14, 10);
-    const pupilGeo = new THREE.SphereGeometry(R * 0.09, 12, 8);
+    const patchGeo = new THREE.SphereGeometry(R * 0.26, 16, 12);
+    const eyeGeo = new THREE.SphereGeometry(R * 0.13, 16, 12);
+    const pupilGeo = new THREE.SphereGeometry(R * 0.08, 14, 10);
+    const hiGeo = new THREE.SphereGeometry(R * 0.03, 8, 8);
 
+    this.basePupilX = R * 0.33;
     const mkEye = (sx: number) => {
+      const ex = sx * R * 0.33;
+      // Big black almond patch (the panda look).
       const patch = new THREE.Mesh(patchGeo, eyePatch);
-      patch.scale.set(1, 1.25, 0.5);
-      patch.position.set(sx * R * 0.32, R * 0.12, R * 0.86);
+      patch.scale.set(1, 1.3, 0.45);
+      patch.position.set(ex, R * 0.12, R * 0.84);
+      // Flattened white eye so it sits on the patch instead of bulging out.
       const eye = new THREE.Mesh(eyeGeo, sclera);
-      eye.position.set(sx * R * 0.32, R * 0.16, R * 0.99);
+      eye.scale.set(1, 1, 0.55);
+      eye.position.set(ex, R * 0.14, R * 0.93);
+      // Clear dark pupil + a little highlight for life.
       const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.position.set(sx * R * 0.32, R * 0.16, R * 1.06);
-      this.face.add(patch, eye, pupil);
+      pupil.position.set(ex, R * 0.13, R * 0.99);
+      const hi = new THREE.Mesh(hiGeo, hiMat);
+      hi.position.set(ex - sx * R * 0.03, R * 0.17, R * 1.02);
+      this.face.add(patch, eye, pupil, hi);
       return { eye, pupil };
     };
     const l = mkEye(-1);
@@ -113,19 +120,29 @@ export class Panda {
     this.pupilL = l.pupil;
     this.pupilR = r.pupil;
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.1, 12, 8), noseMat);
-    nose.scale.set(1.4, 0.9, 0.7);
-    nose.position.set(0, -R * 0.12, R * 1.0);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.09, 12, 8), noseMat);
+    nose.scale.set(1.5, 0.95, 0.7);
+    nose.position.set(0, -R * 0.08, R * 1.0);
     this.face.add(nose);
 
-    this.mouth = new THREE.Mesh(new THREE.TorusGeometry(R * 0.14, R * 0.03, 8, 16, Math.PI), noseMat);
-    this.mouth.position.set(0, -R * 0.32, R * 0.95);
-    this.face.add(this.mouth);
+    // Mouth: a smile by default (half-ring opening upward); a separate frown
+    // (opening downward) is shown only when sad/dazed.
+    const mouthTube = new THREE.TorusGeometry(R * 0.14, R * 0.028, 8, 18, Math.PI);
+    this.mouth = new THREE.Mesh(mouthTube, noseMat);
+    this.mouth.rotation.z = Math.PI; // flip the arc -> smile (∪)
+    this.mouth.position.set(0, -R * 0.26, R * 0.96);
+    this.frown = new THREE.Mesh(mouthTube, noseMat);
+    this.frown.position.set(0, -R * 0.32, R * 0.96); // ∩
+    this.frown.visible = false;
+    this.face.add(this.mouth, this.frown);
   }
 
   setExpression(e: Expression): void {
     this.expression = e;
     if (e === 'dazed') this.dazeTime = 1.6;
+    const sad = e === 'dazed';
+    this.mouth.visible = !sad; // smile
+    this.frown.visible = sad; // frown only when sad/dazed
   }
 
   /** Drive the tumbling body from the physics ball rotation. */
@@ -144,20 +161,24 @@ export class Panda {
 
     // Expression.
     let pupilScale = 1;
-    let mouthOpen = 0.4;
+    let mouthOpen = 0.6;
     if (this.expression === 'scream') {
       pupilScale = 1.5;
-      mouthOpen = 1.4;
+      mouthOpen = 1.6;
     } else if (this.expression === 'content') {
       pupilScale = 1;
-      mouthOpen = 0.5;
+      mouthOpen = 0.95; // a nice full smile
     }
     if (this.dazeTime > 0) {
       // Spinning daze: wobble the pupils.
       const w = Math.sin(this.dazeTime * 20) * 0.4;
-      this.pupilL.position.x = -BALL_RADIUS * 0.32 + w * 0.1;
-      this.pupilR.position.x = BALL_RADIUS * 0.32 - w * 0.1;
+      this.pupilL.position.x = -this.basePupilX + w * 0.1 * BALL_RADIUS;
+      this.pupilR.position.x = this.basePupilX - w * 0.1 * BALL_RADIUS;
       pupilScale = 0.8;
+    } else {
+      // Settle the pupils back to centre.
+      this.pupilL.position.x = -this.basePupilX;
+      this.pupilR.position.x = this.basePupilX;
     }
     const ps = damp(this.pupilL.scale.x, pupilScale, 12, dt);
     this.pupilL.scale.setScalar(ps);

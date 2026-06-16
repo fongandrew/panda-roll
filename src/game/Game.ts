@@ -328,7 +328,9 @@ export class Game {
     this.input.touch.setVisible(false);
     this.menus.showResults(breakdown, this.runTime, this.mood.value);
     const el = document.getElementById('result-panda');
-    if (el) this.pandaViewer.mount(el, this.mood.value >= 0.5 ? 'content' : 'dazed');
+    // Smile from "content" upward; frown only when genuinely glum (matches the
+    // mood label shown in the heading).
+    if (el) this.pandaViewer.mount(el, this.mood.value >= 0.42 ? 'content' : 'dazed');
   }
 
   private quitToTitle(): void {
