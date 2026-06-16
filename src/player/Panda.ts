@@ -68,8 +68,8 @@ export class Panda {
     // mouth) reads as being ON the head, not the belly. Everything below is
     // relative to the head's own centre. The collider stays a sphere of R.
     const head = new THREE.Group();
-    head.position.set(0, R * 0.6, R * 0.34);
-    head.rotation.x = -0.1; // slight chin-up tilt
+    head.position.set(0, R * 0.64, R * 0.5);
+    head.rotation.x = -0.22; // clear chin-up tilt so the head/face pop out
     this.shell.add(head);
     head.add(this.face);
 
