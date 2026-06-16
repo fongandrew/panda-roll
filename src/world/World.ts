@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Physics } from '../physics/Physics';
-import type { LevelData, CollectibleTier } from '../levels/types';
+import type { LevelData, CollectibleTier, CollectiblePlacement } from '../levels/types';
 import { TrackSpline, type Frame } from './Spline';
 import { getSurface, type SurfaceId, type SurfaceMaterial } from './Surfaces';
 import { clamp, smoothstep } from '../util/math';
@@ -559,8 +559,13 @@ export class World {
   }
 
   private buildCollectibles(): void {
+    // A reward coin sitting in the centre of the finish line — collect it by
+    // aiming for the middle as you cross. Added to every level automatically.
+    const finishCoin: CollectiblePlacement = { t: 0.995, lateral: 0, tier: 'coin', height: 1.0 };
+    const placements: CollectiblePlacement[] = [...this.level.collectibles, finishCoin];
+
     const byTier = new Map<CollectibleTier, number>();
-    for (const c of this.level.collectibles) byTier.set(c.tier, (byTier.get(c.tier) ?? 0) + 1);
+    for (const c of placements) byTier.set(c.tier, (byTier.get(c.tier) ?? 0) + 1);
 
     const counters = new Map<CollectibleTier, number>();
     for (const [tier, count] of byTier) {
@@ -574,7 +579,7 @@ export class World {
       counters.set(tier, 0);
     }
 
-    for (const c of this.level.collectibles) {
+    for (const c of placements) {
       const ct = this.toSplineT(c.t);
       const fr = this.spline.frameAt(ct);
       const surfH = this.rampHeight(ct, c.lateral);
@@ -882,9 +887,52 @@ export class World {
     this.group.add(arch);
   }
 
+  /** The finish line: a giant golden Chinese coin (round, with a square hole the
+   * track passes through). Decorative — never blocks the finish. */
+  private finishCoinGate(t: number): void {
+    const fr = this.spline.frameAt(t);
+    const hw = fr.halfWidth;
+    const s = hw + 1.2; // square hole half-size — spans the track
+    const rOuter = s * 1.5; // golden disc outer radius
+
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.moveTo(-s, -s);
+    hole.lineTo(s, -s);
+    hole.lineTo(s, s);
+    hole.lineTo(-s, s);
+    hole.closePath();
+    shape.holes.push(hole);
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 1.0,
+      bevelEnabled: true,
+      bevelThickness: 0.3,
+      bevelSize: 0.3,
+      bevelSegments: 2,
+      steps: 1,
+      curveSegments: 56,
+    });
+    geo.center();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffcf3a,
+      metalness: 0.85,
+      roughness: 0.28,
+      emissive: 0x4a3500,
+    });
+    const coin = new THREE.Mesh(geo, mat);
+    coin.castShadow = true;
+    // Orient the coin face across the track (local X=right, Y=up, Z=tangent).
+    coin.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent));
+    // Raise it so the square hole spans the track (its bottom edge under ground).
+    coin.position.copy(fr.pos.clone().addScaledVector(fr.up, s - 1.2));
+    this.group.add(coin);
+  }
+
   private buildStartFinish(): void {
     this.gate(this.toSplineT(0.002), 0x55c2ff, 'start');
-    this.gate(this.finishT, 0x222222, 'finish');
+    this.finishCoinGate(this.finishT);
   }
 
   /** Animate collectibles (spin + bob) and toppling bamboo. */
