@@ -58,29 +58,29 @@ export class Panda {
 
     // Big round belly (the main rolling mass; its bottom sits at -R for ground
     // contact). The collider stays a sphere of radius R regardless.
-    const body = new THREE.Mesh(new THREE.SphereGeometry(R * 0.98, 28, 20), white);
-    body.position.set(0, -R * 0.02, 0);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(R * 0.95, 28, 20), white);
+    body.position.set(0, -R * 0.05, 0);
     body.castShadow = true;
     this.shell.add(body);
 
-    // A distinct, smaller head on the upper-front, in its own group so we can
-    // push it forward and tilt it up a hair — that lifts the lower face (nose &
-    // mouth) into view. Everything below is positioned relative to the head's
-    // own centre. The collider stays a sphere of radius R regardless.
+    // A distinct, smaller head clearly on top & forward, in its own group so we
+    // can push it forward and tilt it up a hair — so the whole face (incl. the
+    // mouth) reads as being ON the head, not the belly. Everything below is
+    // relative to the head's own centre. The collider stays a sphere of R.
     const head = new THREE.Group();
-    head.position.set(0, R * 0.5, R * 0.3);
-    head.rotation.x = -0.16; // chin-up tilt so the mouth faces the camera
+    head.position.set(0, R * 0.6, R * 0.34);
+    head.rotation.x = -0.1; // slight chin-up tilt
     this.shell.add(head);
     head.add(this.face);
 
-    const headSphere = new THREE.Mesh(new THREE.SphereGeometry(R * 0.6, 24, 18), white);
+    const headSphere = new THREE.Mesh(new THREE.SphereGeometry(R * 0.52, 24, 18), white);
     headSphere.castShadow = true;
     head.add(headSphere);
 
     // Chunky black ears with a darker inner — on top of the head.
     for (const sx of [-1, 1]) {
-      blob(head, black, sx * R * 0.4, R * 0.46, -R * 0.08, R * 0.28, R * 0.28, R * 0.24);
-      blob(head, pad, sx * R * 0.4, R * 0.46, R * 0.08, R * 0.14, R * 0.14, R * 0.08);
+      blob(head, black, sx * R * 0.34, R * 0.4, -R * 0.06, R * 0.25, R * 0.25, R * 0.21);
+      blob(head, pad, sx * R * 0.34, R * 0.4, R * 0.08, R * 0.13, R * 0.13, R * 0.08);
     }
 
     // Four limbs on the belly — two front paws (hands) low-front, two hind feet
@@ -109,22 +109,22 @@ export class Panda {
     const pupilGeo = new THREE.SphereGeometry(R * 0.07, 14, 10);
     const hiGeo = new THREE.SphereGeometry(R * 0.027, 8, 8);
 
-    this.basePupilX = R * 0.24;
+    this.basePupilX = R * 0.2;
     const mkEye = (sx: number) => {
-      const ex = sx * R * 0.24;
+      const ex = sx * R * 0.2;
       // Big black almond patch (the panda look).
       const patch = new THREE.Mesh(patchGeo, eyePatch);
       patch.scale.set(1, 1.3, 0.45);
-      patch.position.set(ex, R * 0.05, R * 0.42);
+      patch.position.set(ex, R * 0.04, R * 0.36);
       // Flattened white eye so it sits on the patch instead of bulging out.
       const eye = new THREE.Mesh(eyeGeo, sclera);
       eye.scale.set(1, 1, 0.55);
-      eye.position.set(ex, R * 0.07, R * 0.52);
+      eye.position.set(ex, R * 0.06, R * 0.46);
       // Clear dark pupil + a little highlight for life.
       const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.position.set(ex, R * 0.06, R * 0.58);
+      pupil.position.set(ex, R * 0.05, R * 0.51);
       const hi = new THREE.Mesh(hiGeo, hiMat);
-      hi.position.set(ex - sx * R * 0.025, R * 0.1, R * 0.61);
+      hi.position.set(ex - sx * R * 0.022, R * 0.09, R * 0.54);
       this.face.add(patch, eye, pupil, hi);
       return { eye, pupil };
     };
@@ -137,19 +137,19 @@ export class Panda {
 
     // Nose + mouth: floated slightly proud of the curving head so they read
     // clearly. Centred just under the eyes.
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.095, 14, 10), noseMat);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.085, 14, 10), noseMat);
     nose.scale.set(1.5, 1.0, 0.85);
-    nose.position.set(0, -R * 0.05, R * 0.64);
+    nose.position.set(0, -R * 0.04, R * 0.56);
     this.face.add(nose);
 
     // Mouth: a smile by default (half-ring opening upward); a separate frown
     // (opening downward) is shown only when sad/dazed.
-    const mouthTube = new THREE.TorusGeometry(R * 0.12, R * 0.026, 8, 18, Math.PI);
+    const mouthTube = new THREE.TorusGeometry(R * 0.11, R * 0.024, 8, 18, Math.PI);
     this.mouth = new THREE.Mesh(mouthTube, noseMat);
     this.mouth.rotation.z = Math.PI; // flip the arc -> smile (∪)
-    this.mouth.position.set(0, -R * 0.15, R * 0.63);
+    this.mouth.position.set(0, -R * 0.13, R * 0.55);
     this.frown = new THREE.Mesh(mouthTube, noseMat);
-    this.frown.position.set(0, -R * 0.2, R * 0.63); // ∩
+    this.frown.position.set(0, -R * 0.18, R * 0.55); // ∩
     this.frown.visible = false;
     this.face.add(this.mouth, this.frown);
   }
