@@ -190,7 +190,8 @@ body {
 }
 
 .mood-face {
-  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
 
@@ -358,6 +359,22 @@ body {
 
 .btn:active {
   transform: scale(0.96);
+}
+
+.result-panda {
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
+  animation: pandaPop 0.5s cubic-bezier(0.2, 1.4, 0.5, 1) both;
+}
+
+@keyframes pandaPop {
+  from {
+    transform: scale(0.3) rotate(-12deg);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
 }
 
 .breakdown {

@@ -1,3 +1,5 @@
+import { pandaFaceSVG } from './pandaFace';
+
 // In-game HUD (§11 responsive HUD). Pure DOM over the canvas, laid out for
 // landscape and clear of safe areas (CSS).
 
@@ -18,9 +20,9 @@ export class HUD {
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
       <div class="hud-mood" aria-label="Panda mood">
-        <span class="mood-face">😢</span>
+        <span class="mood-face" id="mood-face-sad"></span>
         <div class="mood-bar"><i id="hud-mood-fill"></i></div>
-        <span class="mood-face">😄</span>
+        <span class="mood-face" id="mood-face-happy"></span>
       </div>
       <div class="hud-top-left">
         <div class="hud-score" id="hud-score">0</div>
@@ -48,6 +50,8 @@ export class HUD {
     this.promptEl = this.q('hud-prompt');
     this.popupLayer = this.q('hud-popups');
     this.moodFill = this.q('hud-mood-fill');
+    this.q('mood-face-sad').innerHTML = pandaFaceSVG(0, 28);
+    this.q('mood-face-happy').innerHTML = pandaFaceSVG(1, 28);
   }
 
   /** mood: 0 (sad) .. 1 (happy). */

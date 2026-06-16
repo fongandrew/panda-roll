@@ -1,4 +1,5 @@
 import type { ScoreBreakdown } from '../scoring/Scoring';
+import { pandaFaceSVG, moodLabel } from './pandaFace';
 
 export interface MenuCallbacks {
   onStart: () => void;
@@ -76,7 +77,8 @@ export class Menus {
     const el = document.createElement('div');
     el.className = 'menu hidden';
     el.innerHTML = `
-      <h2>Finish! 🎉</h2>
+      <div class="result-panda" id="result-panda"></div>
+      <h2 id="result-heading">Finish!</h2>
       <div class="breakdown" id="result-breakdown"></div>
       <button class="btn" id="result-retry">Retry</button>
       <button class="btn secondary" id="result-random">🎲 Random Level</button>
@@ -110,8 +112,10 @@ export class Menus {
     this.pause.classList.add('hidden');
   }
 
-  showResults(b: ScoreBreakdown, time: number): void {
+  showResults(b: ScoreBreakdown, time: number, mood: number): void {
     this.pauseButton.classList.add('hidden');
+    (this.results.querySelector('#result-panda') as HTMLElement).innerHTML = pandaFaceSVG(mood, 120);
+    (this.results.querySelector('#result-heading') as HTMLElement).textContent = `Finish! ${moodLabel(mood)}`;
     const rows: [string, number][] = [
       ['Collectibles', b.collectibles],
       ['Combo bonus', b.combo],

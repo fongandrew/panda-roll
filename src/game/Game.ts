@@ -304,7 +304,7 @@ export class Game {
     this.audio.finish();
     this.fx.confetti(this.controller.state.pos, 220);
     this.hud.hide();
-    this.menus.showResults(breakdown, this.runTime);
+    this.menus.showResults(breakdown, this.runTime, this.mood.value);
   }
 
   private quitToTitle(): void {
