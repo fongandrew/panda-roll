@@ -87,15 +87,15 @@ export class Panda {
       blob(head, pad, sx * R * 0.34, R * 0.4, R * 0.08, R * 0.13, R * 0.13, R * 0.08);
     }
 
-    // Four limbs on the belly — two front paws (hands) low-front, two hind feet
-    // at the bottom — so it clearly reads as hands + feet.
+    // Four limbs on the belly — front paws (hands) high on the front-sides,
+    // hind feet low at the bottom, kept well apart so arms & legs don't merge.
     for (const sx of [-1, 1]) {
-      blob(this.shell, black, sx * R * 0.58, -R * 0.34, R * 0.58, R * 0.32, R * 0.3, R * 0.33); // hand
-      blob(this.shell, pad, sx * R * 0.58, -R * 0.37, R * 0.77, R * 0.13, R * 0.12, R * 0.07); // paw pad
+      blob(this.shell, black, sx * R * 0.62, R * 0.0, R * 0.6, R * 0.32, R * 0.3, R * 0.33); // hand
+      blob(this.shell, pad, sx * R * 0.62, -R * 0.03, R * 0.79, R * 0.13, R * 0.12, R * 0.07); // paw pad
     }
     for (const sx of [-1, 1]) {
-      blob(this.shell, black, sx * R * 0.64, -R * 0.6, R * 0.28, R * 0.34, R * 0.3, R * 0.4); // foot
-      blob(this.shell, pad, sx * R * 0.64, -R * 0.53, R * 0.52, R * 0.17, R * 0.14, R * 0.09); // sole
+      blob(this.shell, black, sx * R * 0.5, -R * 0.73, R * 0.34, R * 0.34, R * 0.3, R * 0.34); // foot
+      blob(this.shell, pad, sx * R * 0.5, -R * 0.66, R * 0.56, R * 0.17, R * 0.14, R * 0.09); // sole
     }
 
     // Little tail at the back of the belly.
