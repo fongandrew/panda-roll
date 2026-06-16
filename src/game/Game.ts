@@ -192,7 +192,6 @@ export class Game {
       },
       onFall: (pos) => {
         this.audio.fall();
-        this.panda.setExpression('dazed');
         this.chase.addShake(0.4);
         this.popupAt(pos, 'Oops!', '#ff8a8a');
         this.mood.upset(0.22);
@@ -292,7 +291,7 @@ export class Game {
 
   private mountTitlePanda(): void {
     const el = document.getElementById('title-panda');
-    if (el) this.pandaViewer.mount(el, 'content');
+    if (el) this.pandaViewer.mount(el, 'neutral');
   }
 
   private async startRun(): Promise<void> {
@@ -320,7 +319,6 @@ export class Game {
   private finish(): void {
     if (this.state !== 'playing') return;
     this.state = 'finished';
-    this.panda.setExpression('content');
     const breakdown = this.scoring.finalize(this.currentLevel.parTime, this.runTime);
     this.audio.finish();
     this.fx.confetti(this.controller.state.pos, 220);
@@ -328,9 +326,10 @@ export class Game {
     this.input.touch.setVisible(false);
     this.menus.showResults(breakdown, this.runTime, this.mood.value);
     const el = document.getElementById('result-panda');
-    // Smile from "content" upward; frown only when genuinely glum (matches the
-    // mood label shown in the heading).
-    if (el) this.pandaViewer.mount(el, this.mood.value >= 0.42 ? 'content' : 'dazed');
+    // Only at the end do we show how the panda feels: happy / neutral / sad.
+    const m = this.mood.value;
+    const endExpression = m >= 0.6 ? 'content' : m <= 0.35 ? 'dazed' : 'neutral';
+    if (el) this.pandaViewer.mount(el, endExpression);
   }
 
   private quitToTitle(): void {
@@ -402,11 +401,6 @@ export class Game {
         steps += 1;
       }
       if (steps === MAX_SUBSTEPS) this.acc = 0; // avoid spiral of death
-
-      // Panda expression by speed.
-      if (!this.lastState.respawning) {
-        this.panda.setExpression(this.lastState.speed01 > 0.62 ? 'scream' : 'content');
-      }
     }
 
     this.updateVisuals(dt);

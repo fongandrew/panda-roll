@@ -3,7 +3,7 @@ import { damp } from '../util/math';
 
 export const BALL_RADIUS = 0.7;
 
-export type Expression = 'content' | 'scream' | 'dazed';
+export type Expression = 'neutral' | 'content' | 'scream' | 'dazed';
 
 /**
  * The panda ball (§9 feel): a chubby panda curled into a roll. The body
@@ -26,7 +26,11 @@ export class Panda {
   private squash = new THREE.Vector3(1, 1, 1);
   private squashVel = new THREE.Vector3(0, 0, 0);
   private dazeTime = 0;
-  private expression: Expression = 'content';
+  private expression: Expression = 'neutral';
+  // Rolls the model 180° so the face leads in the travel direction (the ball
+  // rolls toward -Z). Applied only to the in-game rotation; the menu viewer
+  // drives root.rotation directly and keeps the face toward the camera.
+  private faceForward = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
   constructor() {
     this.root.add(this.shell);
@@ -86,12 +90,12 @@ export class Panda {
     // Four limbs on the belly — two front paws (hands) low-front, two hind feet
     // at the bottom — so it clearly reads as hands + feet.
     for (const sx of [-1, 1]) {
-      blob(this.shell, black, sx * R * 0.46, -R * 0.34, R * 0.6, R * 0.32, R * 0.3, R * 0.33); // hand
-      blob(this.shell, pad, sx * R * 0.46, -R * 0.37, R * 0.79, R * 0.13, R * 0.12, R * 0.07); // paw pad
+      blob(this.shell, black, sx * R * 0.58, -R * 0.34, R * 0.58, R * 0.32, R * 0.3, R * 0.33); // hand
+      blob(this.shell, pad, sx * R * 0.58, -R * 0.37, R * 0.77, R * 0.13, R * 0.12, R * 0.07); // paw pad
     }
     for (const sx of [-1, 1]) {
-      blob(this.shell, black, sx * R * 0.5, -R * 0.62, R * 0.3, R * 0.34, R * 0.3, R * 0.4); // foot
-      blob(this.shell, pad, sx * R * 0.5, -R * 0.55, R * 0.55, R * 0.17, R * 0.14, R * 0.09); // sole
+      blob(this.shell, black, sx * R * 0.64, -R * 0.6, R * 0.28, R * 0.34, R * 0.3, R * 0.4); // foot
+      blob(this.shell, pad, sx * R * 0.64, -R * 0.53, R * 0.52, R * 0.17, R * 0.14, R * 0.09); // sole
     }
 
     // Little tail at the back of the belly.
@@ -162,9 +166,9 @@ export class Panda {
     this.frown.visible = sad; // frown only when sad/dazed
   }
 
-  /** Drive the tumbling body from the physics ball rotation. */
+  /** Drive the tumbling body from the physics ball rotation (face leads forward). */
   setBodyRotation(q: THREE.Quaternion): void {
-    this.shell.quaternion.copy(q);
+    this.shell.quaternion.copy(q).multiply(this.faceForward);
   }
 
   /** Trigger a squash impulse (e.g. on landing / bounce). */
@@ -178,7 +182,7 @@ export class Panda {
 
     // Expression.
     let pupilScale = 1;
-    let mouthOpen = 0.6;
+    let mouthOpen = 0.35; // neutral: a calm, gentle mouth
     if (this.expression === 'scream') {
       pupilScale = 1.5;
       mouthOpen = 1.6;
