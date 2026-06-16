@@ -15,6 +15,7 @@ import { AudioEngine } from '../audio/Audio';
 import { Particles } from '../fx/Particles';
 import { HUD } from '../ui/HUD';
 import { Menus } from '../ui/Menus';
+import { PandaViewer } from '../ui/PandaViewer';
 import { OrientationGate } from '../ui/OrientationGate';
 import { LEVEL_1 } from '../levels/level1';
 import { generateLevel } from '../levels/generate';
@@ -48,6 +49,7 @@ export class Game {
   private chase!: ChaseCamera;
   private hud!: HUD;
   private menus!: Menus;
+  private pandaViewer = new PandaViewer();
   private gate!: OrientationGate;
   private sun!: THREE.DirectionalLight;
 
@@ -151,6 +153,7 @@ export class Game {
     window.addEventListener('resize', () => this.onResize());
     this.onResize();
     this.menus.showTitle();
+    this.mountTitlePanda();
 
     this.last = performance.now();
     requestAnimationFrame((t) => this.tick(t));
@@ -287,7 +290,13 @@ export class Game {
     this.hud.popup(text, color, clamp(x, 2, 98), clamp(y, 5, 90));
   }
 
+  private mountTitlePanda(): void {
+    const el = document.getElementById('title-panda');
+    if (el) this.pandaViewer.mount(el, 'content');
+  }
+
   private async startRun(): Promise<void> {
+    this.pandaViewer.unmount();
     try {
       await this.audio.start();
     } catch {
@@ -318,6 +327,8 @@ export class Game {
     this.hud.hide();
     this.input.touch.setVisible(false);
     this.menus.showResults(breakdown, this.runTime, this.mood.value);
+    const el = document.getElementById('result-panda');
+    if (el) this.pandaViewer.mount(el, this.mood.value >= 0.5 ? 'content' : 'dazed');
   }
 
   private quitToTitle(): void {
@@ -329,6 +340,7 @@ export class Game {
     this.chase.snap(this.controller.state.pos, this.world.startFrame());
     this.hud.hide();
     this.menus.showTitle();
+    this.mountTitlePanda();
     this.input.touch.setVisible(false);
   }
 

@@ -163,11 +163,13 @@ export const LEVEL_1: LevelData = {
     { t: 0.82, lateral: 0.0, length: 0.045, rise: 4.2, width: 0.6 },
   ],
   bouncePads: [
-    // A row of springs right before the chasm — whatever line you're on, you
-    // get a big, friendly boing across (no precise jump needed).
-    { t: 0.388, lateral: -0.7 },
-    { t: 0.388, lateral: 0.0 },
-    { t: 0.388, lateral: 0.7 },
+    // A full-width row of springs right before the chasm — whatever line you're
+    // on (even hugging a wall), you get a big friendly boing across.
+    { t: 0.395, lateral: -1.0 },
+    { t: 0.395, lateral: -0.5 },
+    { t: 0.395, lateral: 0.0 },
+    { t: 0.395, lateral: 0.5 },
+    { t: 0.395, lateral: 1.0 },
     { t: 0.7, lateral: -0.4 },
     { t: 0.88, lateral: 0.3 },
   ],

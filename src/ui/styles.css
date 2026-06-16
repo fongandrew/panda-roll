@@ -208,8 +208,8 @@ body {
   display: block;
   height: 100%;
   width: 50%;
-  background: linear-gradient(90deg, #ff7a7a, #ffd23d 55%, #74e08a);
-  transition: width 0.2s ease-out;
+  background: hsl(60, 78%, 47%);
+  transition: width 0.2s ease-out, background 0.2s ease-out;
 }
 
 /* ---- Pause button (sits just below the mood meter) ---- */
@@ -300,19 +300,45 @@ body {
 .menu {
   position: absolute;
   inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: radial-gradient(ellipse at 50% 30%, rgba(20, 40, 65, 0.6), rgba(5, 12, 22, 0.92));
+  pointer-events: auto;
+}
+
+/* Inner wrapper centres content when it fits and scrolls when it doesn't, so
+   nothing is cropped off the top/bottom on small landscape screens. */
+.menu-inner {
+  min-height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 18px;
-  background: radial-gradient(ellipse at 50% 30%, rgba(20, 40, 65, 0.6), rgba(5, 12, 22, 0.92));
-  pointer-events: auto;
+  gap: 12px;
   text-align: center;
-  padding: 24px;
+  padding: calc(14px + var(--safe-t)) calc(20px + var(--safe-r)) calc(14px + var(--safe-b))
+    calc(20px + var(--safe-l));
+}
+
+.panda-viewer-mount {
+  width: clamp(120px, 26vh, 190px);
+  height: clamp(120px, 26vh, 190px);
+}
+
+.panda-viewer-mount canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.panda-viewer-mount canvas:active {
+  cursor: grabbing;
 }
 
 .menu h1 {
-  font-size: clamp(40px, 10vh, 86px);
+  font-size: clamp(32px, 8vh, 80px);
   margin: 0;
   color: var(--accent);
   text-shadow: 0 4px 0 #b8860b, 0 10px 24px rgba(0, 0, 0, 0.6);

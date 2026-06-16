@@ -1,5 +1,5 @@
 import type { ScoreBreakdown } from '../scoring/Scoring';
-import { pandaFaceSVG, moodLabel } from './pandaFace';
+import { moodLabel } from './pandaFace';
 
 export interface MenuCallbacks {
   onStart: () => void;
@@ -44,14 +44,17 @@ export class Menus {
     const el = document.createElement('div');
     el.className = 'menu';
     el.innerHTML = `
-      <h1>🐼 Panda Roll</h1>
-      <p>A panda rolls down a winding hill. <b>Steer</b> through the curves and
-      <b>jump</b> over trouble. Speed earns points but fights your steering — find
-      the perfect line and ride it clean.</p>
-      <p class="hint">Keyboard: A/D or ← → to steer · Space to jump · Esc to pause<br/>
-      Touch: drag lower-left to steer · tap JUMP · pause top-center</p>
-      <button class="btn" id="title-start">Tap to Start</button>
-      <button class="btn secondary" id="title-random">🎲 Random Level</button>
+      <div class="menu-inner">
+        <div class="panda-viewer-mount" id="title-panda"></div>
+        <h1>Panda Roll</h1>
+        <p>A panda rolls down a winding hill. <b>Steer</b> through the curves and
+        <b>jump</b> over trouble. Speed earns points but fights your steering — find
+        the perfect line and ride it clean. <span class="hint">(drag the panda!)</span></p>
+        <p class="hint">Keyboard: A/D or ← → to steer · Space to jump · Esc to pause<br/>
+        Touch: drag lower-left to steer · tap JUMP · pause top-center</p>
+        <button class="btn" id="title-start">Tap to Start</button>
+        <button class="btn secondary" id="title-random">🎲 Random Level</button>
+      </div>
     `;
     (el.querySelector('#title-start') as HTMLElement).addEventListener('click', () => this.cb.onStart());
     (el.querySelector('#title-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
@@ -62,10 +65,12 @@ export class Menus {
     const el = document.createElement('div');
     el.className = 'menu hidden';
     el.innerHTML = `
-      <h2>Paused</h2>
-      <button class="btn" id="pause-resume">Resume</button>
-      <button class="btn secondary" id="pause-restart">Restart</button>
-      <button class="btn secondary" id="pause-quit">Quit to Menu</button>
+      <div class="menu-inner">
+        <h2>Paused</h2>
+        <button class="btn" id="pause-resume">Resume</button>
+        <button class="btn secondary" id="pause-restart">Restart</button>
+        <button class="btn secondary" id="pause-quit">Quit to Menu</button>
+      </div>
     `;
     (el.querySelector('#pause-resume') as HTMLElement).addEventListener('click', () => this.cb.onResume());
     (el.querySelector('#pause-restart') as HTMLElement).addEventListener('click', () => this.cb.onRestart());
@@ -77,12 +82,14 @@ export class Menus {
     const el = document.createElement('div');
     el.className = 'menu hidden';
     el.innerHTML = `
-      <div class="result-panda" id="result-panda"></div>
-      <h2 id="result-heading">Finish!</h2>
-      <div class="breakdown" id="result-breakdown"></div>
-      <button class="btn" id="result-retry">Retry</button>
-      <button class="btn secondary" id="result-random">🎲 Random Level</button>
-      <button class="btn secondary" id="result-quit">Quit to Menu</button>
+      <div class="menu-inner">
+        <div class="panda-viewer-mount result-panda" id="result-panda"></div>
+        <h2 id="result-heading">Finish!</h2>
+        <div class="breakdown" id="result-breakdown"></div>
+        <button class="btn" id="result-retry">Retry</button>
+        <button class="btn secondary" id="result-random">🎲 Random Level</button>
+        <button class="btn secondary" id="result-quit">Quit to Menu</button>
+      </div>
     `;
     (el.querySelector('#result-retry') as HTMLElement).addEventListener('click', () => this.cb.onRestart());
     (el.querySelector('#result-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
@@ -114,7 +121,6 @@ export class Menus {
 
   showResults(b: ScoreBreakdown, time: number, mood: number): void {
     this.pauseButton.classList.add('hidden');
-    (this.results.querySelector('#result-panda') as HTMLElement).innerHTML = pandaFaceSVG(mood, 120);
     (this.results.querySelector('#result-heading') as HTMLElement).textContent = `Finish! ${moodLabel(mood)}`;
     const rows: [string, number][] = [
       ['Collectibles', b.collectibles],

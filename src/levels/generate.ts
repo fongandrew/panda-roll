@@ -239,20 +239,35 @@ export function generateLevel(seed: number = (Math.random() * 1e9) | 0): LevelDa
       const dot = ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) / (i1 * o1);
       return 1 - Math.max(-1, Math.min(1, dot));
     };
-    let gt = 0.5;
+    // Average curvature over the approach+landing window — a jump on a curve
+    // drifts you into the side wall and into the cut, so require it genuinely
+    // straight; if nowhere qualifies, skip the chasm for this seed.
+    const windowed = (t: number): number => {
+      let sum = 0;
+      let n = 0;
+      for (let d = -0.04; d <= 0.041; d += 0.02) {
+        sum += curvatureAt(t + d);
+        n++;
+      }
+      return sum / n;
+    };
+    let gt = -1;
     let bestCurv = Infinity;
-    for (let cand = 0.4; cand <= 0.6; cand += 0.02) {
-      const cu = curvatureAt(cand);
+    for (let cand = 0.24; cand <= 0.66; cand += 0.01) {
+      const cu = windowed(cand);
       if (cu < bestCurv) {
         bestCurv = cu;
         gt = cand;
       }
     }
-    gaps.push({ tStart: gt, tEnd: gt + 0.006, exitT: gt + 0.02 });
-    gapBand = { start: gt, end: gt + 0.006 };
-    approachBand = { start: gt - 0.1, end: gt + 0.05 };
-    surfaceZones.push({ tStart: gt - 0.05, tEnd: gt - 0.008, surface: 'boost' });
-    for (const lateral of [-0.7, 0, 0.7]) bouncePads.push({ t: gt - 0.012, lateral });
+    if (gt > 0 && bestCurv < 0.0055) {
+      gaps.push({ tStart: gt, tEnd: gt + 0.006, exitT: gt + 0.02 });
+      gapBand = { start: gt, end: gt + 0.006 };
+      approachBand = { start: gt - 0.1, end: gt + 0.05 };
+      surfaceZones.push({ tStart: gt - 0.05, tEnd: gt - 0.004, surface: 'boost' });
+      // Pads right at the lip, so the bounce only has to clear the gap itself.
+      for (const lateral of [-1.0, -0.5, 0, 0.5, 1.0]) bouncePads.push({ t: gt - 0.005, lateral });
+    }
   }
 
   const clearOfChasm = (b: Band, pad = 0): boolean => !approachBand || !overlaps(b, approachBand, pad);

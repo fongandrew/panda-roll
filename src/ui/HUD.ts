@@ -54,9 +54,12 @@ export class HUD {
     this.q('mood-face-happy').innerHTML = pandaFaceSVG(1, 28);
   }
 
-  /** mood: 0 (sad) .. 1 (happy). */
+  /** mood: 0 (sad) .. 1 (happy). Fill grows with mood; colour goes red->green. */
   setMood(mood: number): void {
-    this.moodFill.style.width = `${(Math.max(0, Math.min(1, mood)) * 100).toFixed(1)}%`;
+    const m = Math.max(0, Math.min(1, mood));
+    this.moodFill.style.width = `${(m * 100).toFixed(1)}%`;
+    // Hue 0 (red) at empty -> 120 (green) when full.
+    this.moodFill.style.background = `hsl(${(m * 120).toFixed(0)}, 78%, 47%)`;
   }
 
   private q(id: string): HTMLElement {

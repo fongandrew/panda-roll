@@ -49,6 +49,7 @@ const SPEED_CAP_K = 7; // how hard we scrub above the surface's max
 const BASE_DAMPING = 0.15; // baseline linear damping (scaled by friction)
 const JUMP_SPEED = 12.5;
 const BOUNCE_SPEED = 21;
+const BOUNCE_MIN_FORWARD = 16; // ensure a bounce always carries you forward (clears chasms)
 const RESPAWN_TIME = 0.9;
 const KILL_DROP = 6; // height below surface that counts as a fall
 
@@ -259,6 +260,18 @@ export class PandaController {
         if (pos.distanceTo(pad.pos) < pad.radius + BALL_RADIUS) {
           const imp = WORLD_UP.clone().multiplyScalar(BOUNCE_SPEED * mass);
           this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+          // Guarantee forward momentum so a slow approach still arcs across a
+          // chasm instead of dropping straight back down into it.
+          const fwd = frame.tangent.clone();
+          fwd.y = 0;
+          if (fwd.lengthSq() > 1e-4) {
+            fwd.normalize();
+            const curFwd = velocity.dot(fwd);
+            if (curFwd < BOUNCE_MIN_FORWARD) {
+              const add = (BOUNCE_MIN_FORWARD - curFwd) * mass;
+              this.body.applyImpulse({ x: fwd.x * add, y: 0, z: fwd.z * add }, true);
+            }
+          }
           this.bouncePadCooldown = 0.5;
           this.events.onBounce(pad.pos.clone());
           break;

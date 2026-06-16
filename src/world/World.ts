@@ -11,7 +11,10 @@ import { clamp, smoothstep } from '../util/math';
 const BANK_OUTER = 2.4; // lateralNorm the side hills extend to
 const CLIFF_DROP = 38; // how far an open edge falls away
 const FLANK_OUTER = 9; // lateralNorm the (visual) mountainside extends to
-const GAP_HALF_NORM = 1.25; // chasm cuts only the central band; hills bridge across
+// The chasm cuts only the central band; a solid floor margin remains between
+// the cut and the side walls, so drifting to the very edge lands on a ledge
+// instead of falling in (the bounce-pad row still launches centered lines).
+const GAP_HALF_NORM = 0.9;
 
 export interface CollectibleInstance {
   pos: THREE.Vector3;
