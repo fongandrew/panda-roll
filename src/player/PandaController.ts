@@ -321,16 +321,21 @@ export class PandaController {
     }
 
     // --- Safety: never get stuck outside the containment wall --------------
-    // If we end up on solid raised ground beyond the wall (e.g. a big bounce
-    // carried us over it), the wall blocks rolling back in — so gently slide to
-    // the centerline, keeping forward speed. height > 0.3 means we're on a hill,
-    // not falling off a cliff, so intended falls are untouched.
-    if (grounded && !respawning && Math.abs(proj.lateralNorm) > 1.18 && proj.height > 0.3) {
-      const target = frame.pos.clone().addScaledVector(frame.up, BALL_RADIUS + 0.2);
+    // The wall blocks rolling back in if a big bounce carried us over it, so as
+    // a last resort nudge back to just inside the wall (a small correction, not
+    // all the way to center), keeping forward speed. This should rarely fire
+    // (gaps sit on straight sections). height > 0.3 = on a hill, not a cliff, so
+    // intended falls are untouched.
+    if (grounded && !respawning && Math.abs(proj.lateralNorm) > 1.22 && proj.height > 0.3) {
+      const insideLN = Math.sign(proj.lateralNorm) * 0.92; // just inside the wall
+      const target = frame.pos
+        .clone()
+        .addScaledVector(frame.right, insideLN * frame.halfWidth)
+        .addScaledVector(frame.up, BALL_RADIUS + 0.2);
       this.body.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
       const fwd = frame.tangent.clone();
       const sp = velocity.dot(fwd);
-      this.body.setLinvel({ x: fwd.x * sp, y: 0, z: fwd.z * sp }, true);
+      this.body.setLinvel({ x: fwd.x * sp, y: velocity.y, z: fwd.z * sp }, true);
     }
 
     // --- Finish ------------------------------------------------------------

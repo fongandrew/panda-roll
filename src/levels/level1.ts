@@ -78,10 +78,11 @@ const banks: number[] = [];
   }
 }
 
-// The single chasm to jump — kept short, with a boost strip + kicker ramp right
-// before it so a centered approach clears it comfortably. Falling in respawns
-// you on the far side (§5).
-const GAP: Gap = { tStart: 0.5, tEnd: 0.506, exitT: 0.52 };
+// The single chasm to jump — placed on a straight section so the bounce-jump
+// lands cleanly on track (a jump on a curve drifts you off the side). Short,
+// with a boost approach + a full row of bounce pads. Falling in respawns you on
+// the far side (§5).
+const GAP: Gap = { tStart: 0.4, tEnd: 0.406, exitT: 0.42 };
 
 // Sparse open cliffs — the only spots where the side hills don't catch you.
 const openEdges: OpenEdge[] = [
@@ -105,7 +106,7 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.23, lateral: 0.92, tier: 'food' }, // out toward the right cliff
   { t: 0.25, lateral: 0.85, tier: 'food' },
   { t: 0.32, lateral: -0.8, tier: 'food' },
-  { t: 0.41, lateral: -0.6, tier: 'food' }, // before the jump approach
+  { t: 0.5, lateral: -0.6, tier: 'food' }, // after the jump landing
   { t: 0.62, lateral: -0.85, tier: 'food' }, // collectible side of the branch
   { t: 0.65, lateral: -0.8, tier: 'food' },
   { t: 0.77, lateral: 0.55, tier: 'food' }, // inside line of the switchback
@@ -122,8 +123,8 @@ const collectibles: CollectiblePlacement[] = [
 
 const obstacles: ObstaclePlacement[] = [
   { t: 0.13, lateral: 0.2, type: 'rock' },
-  { t: 0.34, lateral: -0.3, type: 'log' },
-  { t: 0.42, lateral: 0.0, type: 'fence' },
+  { t: 0.28, lateral: -0.3, type: 'log' },
+  { t: 0.52, lateral: 0.0, type: 'fence' },
   { t: 0.68, lateral: -0.4, type: 'log' },
   { t: 0.7, lateral: 0.4, type: 'rock' },
   { t: 0.86, lateral: -0.2, type: 'fence' },
@@ -149,8 +150,8 @@ export const LEVEL_1: LevelData = {
   // approach is grass + boost (grippy & fast) so the chasm is fair.
   surfaceZones: [
     { tStart: 0.08, tEnd: 0.16, surface: 'stone' },
-    { tStart: 0.34, tEnd: 0.4, surface: 'gravel' },
-    { tStart: 0.45, tEnd: 0.49, surface: 'boost' }, // speed into the jump
+    { tStart: 0.26, tEnd: 0.33, surface: 'gravel' },
+    { tStart: 0.34, tEnd: 0.395, surface: 'boost' }, // speed into the jump
     { tStart: 0.58, tEnd: 0.64, lateralMin: 0.2, lateralMax: 1, surface: 'boost' }, // branch
     { tStart: 0.66, tEnd: 0.72, surface: 'ice' }, // risk corner
     { tStart: 0.74, tEnd: 0.82, surface: 'leaves' }, // slippery switchback
@@ -164,9 +165,9 @@ export const LEVEL_1: LevelData = {
   bouncePads: [
     // A row of springs right before the chasm — whatever line you're on, you
     // get a big, friendly boing across (no precise jump needed).
-    { t: 0.49, lateral: -0.7 },
-    { t: 0.49, lateral: 0.0 },
-    { t: 0.49, lateral: 0.7 },
+    { t: 0.388, lateral: -0.7 },
+    { t: 0.388, lateral: 0.0 },
+    { t: 0.388, lateral: 0.7 },
     { t: 0.7, lateral: -0.4 },
     { t: 0.88, lateral: 0.3 },
   ],
