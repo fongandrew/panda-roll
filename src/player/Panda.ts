@@ -103,22 +103,22 @@ export class Panda {
     const pupilGeo = new THREE.SphereGeometry(R * 0.07, 14, 10);
     const hiGeo = new THREE.SphereGeometry(R * 0.027, 8, 8);
 
-    this.basePupilX = R * 0.26;
+    this.basePupilX = R * 0.24;
     const mkEye = (sx: number) => {
-      const ex = sx * R * 0.26;
+      const ex = sx * R * 0.24;
       // Big black almond patch (the panda look).
       const patch = new THREE.Mesh(patchGeo, eyePatch);
       patch.scale.set(1, 1.3, 0.45);
-      patch.position.set(ex, R * 0.52, R * 0.62);
+      patch.position.set(ex, R * 0.5, R * 0.62);
       // Flattened white eye so it sits on the patch instead of bulging out.
       const eye = new THREE.Mesh(eyeGeo, sclera);
       eye.scale.set(1, 1, 0.55);
-      eye.position.set(ex, R * 0.55, R * 0.71);
+      eye.position.set(ex, R * 0.52, R * 0.72);
       // Clear dark pupil + a little highlight for life.
       const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.position.set(ex, R * 0.54, R * 0.77);
+      pupil.position.set(ex, R * 0.51, R * 0.78);
       const hi = new THREE.Mesh(hiGeo, hiMat);
-      hi.position.set(ex - sx * R * 0.025, R * 0.58, R * 0.8);
+      hi.position.set(ex - sx * R * 0.025, R * 0.55, R * 0.81);
       this.face.add(patch, eye, pupil, hi);
       return { eye, pupil };
     };
@@ -129,19 +129,22 @@ export class Panda {
     this.pupilL = l.pupil;
     this.pupilR = r.pupil;
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.08, 12, 8), noseMat);
-    nose.scale.set(1.5, 0.95, 0.7);
-    nose.position.set(0, R * 0.37, R * 0.82);
+    // Nose + mouth: floated slightly proud of the curving head so they read
+    // clearly (flush with the surface they get hidden). Centred just under the
+    // eyes.
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.095, 14, 10), noseMat);
+    nose.scale.set(1.5, 1.0, 0.85);
+    nose.position.set(0, R * 0.4, R * 0.84);
     this.face.add(nose);
 
     // Mouth: a smile by default (half-ring opening upward); a separate frown
     // (opening downward) is shown only when sad/dazed.
-    const mouthTube = new THREE.TorusGeometry(R * 0.12, R * 0.025, 8, 18, Math.PI);
+    const mouthTube = new THREE.TorusGeometry(R * 0.12, R * 0.026, 8, 18, Math.PI);
     this.mouth = new THREE.Mesh(mouthTube, noseMat);
     this.mouth.rotation.z = Math.PI; // flip the arc -> smile (∪)
-    this.mouth.position.set(0, R * 0.26, R * 0.79);
+    this.mouth.position.set(0, R * 0.3, R * 0.83);
     this.frown = new THREE.Mesh(mouthTube, noseMat);
-    this.frown.position.set(0, R * 0.2, R * 0.79); // ∩
+    this.frown.position.set(0, R * 0.25, R * 0.83); // ∩
     this.frown.visible = false;
     this.face.add(this.mouth, this.frown);
   }
