@@ -59,12 +59,15 @@ export class Game {
   private last = 0;
   private lastState!: ControllerState;
   private isMobile = false;
+  private touchCapable = false;
   private clock = 0;
 
   async init(): Promise<void> {
     const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
     const uiRoot = document.getElementById('ui-root') as HTMLElement;
     this.isMobile = matchMedia('(pointer: coarse)').matches;
+    this.touchCapable =
+      this.isMobile || (navigator.maxTouchPoints ?? 0) > 0 || 'ontouchstart' in window;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -139,7 +142,11 @@ export class Game {
     this.input.touch.setPauseButton(this.menus.pauseButton);
     this.menus.pauseButton.addEventListener('click', () => this.togglePause());
     this.input.onDeviceChange = (d) => this.onDeviceChange(d);
-    this.input.touch.setVisible(false);
+    // On touch devices, default the active device to touch so the on-screen
+    // controls appear during play (otherwise they'd stay hidden until a touch
+    // is detected — which can't happen while they're hidden).
+    this.input.lastDevice = this.touchCapable ? 'touch' : 'keyboard';
+    this.input.touch.setVisible(false); // hidden on the title screen
 
     window.addEventListener('resize', () => this.onResize());
     this.onResize();
@@ -263,10 +270,11 @@ export class Game {
 
   private onDeviceChange(device: string): void {
     const touch = device === 'touch';
-    this.input.touch.setVisible(touch);
+    // Only show the touch controls during play (never over the menus).
+    this.input.touch.setVisible(touch && this.state === 'playing');
     if (this.state === 'playing') {
       this.hud.setPrompt(
-        touch ? 'Drag to steer · JUMP to hop' : 'A/D steer · Space jump · Esc pause',
+        touch ? 'Drag (lower-left) to steer · tap JUMP' : 'A/D steer · Space jump · Esc pause',
       );
     }
   }
@@ -280,7 +288,11 @@ export class Game {
   }
 
   private async startRun(): Promise<void> {
-    await this.audio.start();
+    try {
+      await this.audio.start();
+    } catch {
+      /* audio is best-effort; never block starting the game */
+    }
     void this.gate.tryLock();
     this.scoring.reset();
     this.mood.reset();
@@ -304,6 +316,7 @@ export class Game {
     this.audio.finish();
     this.fx.confetti(this.controller.state.pos, 220);
     this.hud.hide();
+    this.input.touch.setVisible(false);
     this.menus.showResults(breakdown, this.runTime, this.mood.value);
   }
 
@@ -327,6 +340,7 @@ export class Game {
   private pause(): void {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.input.touch.setVisible(false);
     this.menus.showPause();
   }
 
@@ -334,6 +348,7 @@ export class Game {
     if (this.state !== 'paused') return;
     this.state = 'playing';
     this.menus.hidePause();
+    this.input.touch.setVisible(this.touchCapable && this.input.lastDevice === 'touch');
     this.last = performance.now();
   }
 

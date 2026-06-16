@@ -242,6 +242,7 @@ body {
   width: 45%;
   height: 60%;
   pointer-events: auto;
+  touch-action: none;
 }
 
 .touch-stick-base,
@@ -277,6 +278,7 @@ body {
   border-radius: 50%;
   border: none;
   pointer-events: auto;
+  touch-action: none;
   font-weight: bold;
   color: #0d1b2a;
 }
