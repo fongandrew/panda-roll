@@ -57,59 +57,68 @@ export class Panda {
       return m;
     };
 
-    // Big round belly (the rolling body).
-    const body = new THREE.Mesh(new THREE.SphereGeometry(R, 28, 20), white);
+    // Big round belly (the main rolling mass; its bottom sits at -R for ground
+    // contact). The collider stays a sphere of radius R regardless.
+    const body = new THREE.Mesh(new THREE.SphereGeometry(R * 0.98, 28, 20), white);
+    body.position.set(0, -R * 0.02, 0);
     body.castShadow = true;
     this.shell.add(body);
 
-    // Chunky black ears with a darker inner.
+    // A distinct, smaller head on the upper-front (the face lives here). It
+    // overlaps the belly so the combined silhouette stays compact & round-ish.
+    const head = new THREE.Mesh(new THREE.SphereGeometry(R * 0.6, 24, 18), white);
+    head.position.set(0, R * 0.48, R * 0.22);
+    head.castShadow = true;
+    this.shell.add(head);
+
+    // Chunky black ears with a darker inner — on top of the head.
     for (const sx of [-1, 1]) {
-      blob(black, sx * R * 0.52, R * 0.82, -R * 0.05, R * 0.34, R * 0.34, R * 0.3);
-      blob(pad, sx * R * 0.52, R * 0.82, R * 0.14, R * 0.17, R * 0.17, R * 0.1);
+      blob(black, sx * R * 0.4, R * 0.92, R * 0.14, R * 0.28, R * 0.28, R * 0.24);
+      blob(pad, sx * R * 0.4, R * 0.92, R * 0.3, R * 0.14, R * 0.14, R * 0.08);
     }
 
-    // Four limbs only — two front paws (hands) hugging the belly low-front, two
-    // hind feet tucked at the bottom — so it clearly reads as hands + feet.
+    // Four limbs on the belly — two front paws (hands) low-front, two hind feet
+    // at the bottom — so it clearly reads as hands + feet.
     for (const sx of [-1, 1]) {
-      blob(black, sx * R * 0.45, -R * 0.42, R * 0.72, R * 0.33, R * 0.31, R * 0.34); // hand
-      blob(pad, sx * R * 0.45, -R * 0.46, R * 0.92, R * 0.13, R * 0.12, R * 0.07); // paw pad
+      blob(black, sx * R * 0.46, -R * 0.34, R * 0.6, R * 0.32, R * 0.3, R * 0.33); // hand
+      blob(pad, sx * R * 0.46, -R * 0.37, R * 0.79, R * 0.13, R * 0.12, R * 0.07); // paw pad
     }
     for (const sx of [-1, 1]) {
-      blob(black, sx * R * 0.52, -R * 0.66, R * 0.34, R * 0.36, R * 0.32, R * 0.42); // foot
-      blob(pad, sx * R * 0.52, -R * 0.58, R * 0.62, R * 0.18, R * 0.15, R * 0.09); // sole
+      blob(black, sx * R * 0.5, -R * 0.62, R * 0.3, R * 0.34, R * 0.3, R * 0.4); // foot
+      blob(pad, sx * R * 0.5, -R * 0.55, R * 0.55, R * 0.17, R * 0.14, R * 0.09); // sole
     }
 
-    // Little tail at the back.
-    blob(white, 0, -R * 0.42, -R * 0.86, R * 0.2, R * 0.18, R * 0.18);
+    // Little tail at the back of the belly.
+    blob(white, 0, -R * 0.28, -R * 0.84, R * 0.18, R * 0.16, R * 0.16);
 
-    // --- Face (built facing +Z) ---
+    // --- Face on the head (built facing +Z) ---
     const eyePatch = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 });
     const sclera = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
     const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.25 });
     const hiMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
     const noseMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.5 });
 
-    const patchGeo = new THREE.SphereGeometry(R * 0.26, 16, 12);
-    const eyeGeo = new THREE.SphereGeometry(R * 0.13, 16, 12);
-    const pupilGeo = new THREE.SphereGeometry(R * 0.08, 14, 10);
-    const hiGeo = new THREE.SphereGeometry(R * 0.03, 8, 8);
+    const patchGeo = new THREE.SphereGeometry(R * 0.22, 16, 12);
+    const eyeGeo = new THREE.SphereGeometry(R * 0.11, 16, 12);
+    const pupilGeo = new THREE.SphereGeometry(R * 0.07, 14, 10);
+    const hiGeo = new THREE.SphereGeometry(R * 0.027, 8, 8);
 
-    this.basePupilX = R * 0.33;
+    this.basePupilX = R * 0.26;
     const mkEye = (sx: number) => {
-      const ex = sx * R * 0.33;
+      const ex = sx * R * 0.26;
       // Big black almond patch (the panda look).
       const patch = new THREE.Mesh(patchGeo, eyePatch);
       patch.scale.set(1, 1.3, 0.45);
-      patch.position.set(ex, R * 0.12, R * 0.84);
+      patch.position.set(ex, R * 0.52, R * 0.62);
       // Flattened white eye so it sits on the patch instead of bulging out.
       const eye = new THREE.Mesh(eyeGeo, sclera);
       eye.scale.set(1, 1, 0.55);
-      eye.position.set(ex, R * 0.14, R * 0.93);
+      eye.position.set(ex, R * 0.55, R * 0.71);
       // Clear dark pupil + a little highlight for life.
       const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-      pupil.position.set(ex, R * 0.13, R * 0.99);
+      pupil.position.set(ex, R * 0.54, R * 0.77);
       const hi = new THREE.Mesh(hiGeo, hiMat);
-      hi.position.set(ex - sx * R * 0.03, R * 0.17, R * 1.02);
+      hi.position.set(ex - sx * R * 0.025, R * 0.58, R * 0.8);
       this.face.add(patch, eye, pupil, hi);
       return { eye, pupil };
     };
@@ -120,19 +129,19 @@ export class Panda {
     this.pupilL = l.pupil;
     this.pupilR = r.pupil;
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.09, 12, 8), noseMat);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(R * 0.08, 12, 8), noseMat);
     nose.scale.set(1.5, 0.95, 0.7);
-    nose.position.set(0, -R * 0.08, R * 1.0);
+    nose.position.set(0, R * 0.37, R * 0.82);
     this.face.add(nose);
 
     // Mouth: a smile by default (half-ring opening upward); a separate frown
     // (opening downward) is shown only when sad/dazed.
-    const mouthTube = new THREE.TorusGeometry(R * 0.14, R * 0.028, 8, 18, Math.PI);
+    const mouthTube = new THREE.TorusGeometry(R * 0.12, R * 0.025, 8, 18, Math.PI);
     this.mouth = new THREE.Mesh(mouthTube, noseMat);
     this.mouth.rotation.z = Math.PI; // flip the arc -> smile (∪)
-    this.mouth.position.set(0, -R * 0.26, R * 0.96);
+    this.mouth.position.set(0, R * 0.26, R * 0.79);
     this.frown = new THREE.Mesh(mouthTube, noseMat);
-    this.frown.position.set(0, -R * 0.32, R * 0.96); // ∩
+    this.frown.position.set(0, R * 0.2, R * 0.79); // ∩
     this.frown.visible = false;
     this.face.add(this.mouth, this.frown);
   }

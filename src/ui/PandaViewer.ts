@@ -27,8 +27,8 @@ export class PandaViewer {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
     this.renderer.setClearColor(0x000000, 0);
 
-    this.camera.position.set(0, 0.35, 3.15);
-    this.camera.lookAt(0, -0.05, 0);
+    this.camera.position.set(0, 0.5, 3.5);
+    this.camera.lookAt(0, 0.12, 0);
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5a3a, 1.15));
     const dir = new THREE.DirectionalLight(0xfff3d6, 1.5);
