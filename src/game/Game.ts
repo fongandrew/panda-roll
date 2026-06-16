@@ -182,7 +182,7 @@ export class Game {
         this.audio.thud();
         this.chase.addShake(0.5);
         this.fx.burst(pos.clone().setY(pos.y + 0.5), new THREE.Color(0xbbbbbb), 12, 4, 0.5);
-        this.mood.upset(0.12);
+        this.mood.upset(0.08);
       },
       onBamboo: (pos) => {
         // Light, friendly: the stalk topples (World) + a few leaves + soft tick.

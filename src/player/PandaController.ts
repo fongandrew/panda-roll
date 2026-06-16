@@ -48,8 +48,10 @@ const PACE_ACCEL = 11; // how hard we push toward the pace target
 const SPEED_CAP_K = 7; // how hard we scrub above the surface's max
 const BASE_DAMPING = 0.15; // baseline linear damping (scaled by friction)
 const JUMP_SPEED = 12.5;
+const JUMP_MIN_FORWARD = 10; // a jump always hops forward, so it clears obstacles you're pressed against
 const BOUNCE_SPEED = 21;
 const BOUNCE_MIN_FORWARD = 16; // ensure a bounce always carries you forward (clears chasms)
+const OBSTACLE_COOLDOWN = 0.7; // min seconds between obstacle penalties (debounce repeat hits)
 const RESPAWN_TIME = 0.9;
 const KILL_DROP = 6; // height below surface that counts as a fall
 
@@ -61,6 +63,7 @@ export class PandaController {
 
   private sampleHint = -1;
   private bouncePadCooldown = 0;
+  private obstacleCooldown = 0;
   private respawnTimer = 0;
   private wasGrounded = true;
   private airTime = 0;
@@ -116,6 +119,7 @@ export class PandaController {
     this.lastSafeT = 0;
     this.finished = false;
     this.respawnTimer = 0;
+    this.obstacleCooldown = 0;
     this.airTime = 0;
     this.sampleHint = -1;
     // Refresh state immediately so the camera snap/clamp use the start position
@@ -172,11 +176,15 @@ export class PandaController {
   /** Called by Game when a collision event involves an obstacle collider. */
   handleObstacleContact(): void {
     if (this.respawnTimer > 0) return;
+    // Throttle: ignore rapid repeat hits (bouncing off the same wall/log) so a
+    // single bump doesn't grind you to a stop or drain mood several times over.
+    if (this.obstacleCooldown > 0) return;
+    this.obstacleCooldown = OBSTACLE_COOLDOWN;
     // Scrub speed and break the combo (§5). Rapier already bounced us.
     const v = this.body.linvel();
     const speed = Math.hypot(v.x, v.y, v.z);
     if (speed > 4) {
-      const k = 0.45;
+      const k = 0.35;
       this.body.setLinvel({ x: v.x * (1 - k), y: v.y, z: v.z * (1 - k) }, true);
     }
     this.scoring.breakCombo();
@@ -250,8 +258,23 @@ export class PandaController {
       const up = WORLD_UP.clone().lerp(frame.up, 0.5).normalize();
       const imp = up.multiplyScalar(JUMP_SPEED * mass);
       this.body.applyImpulse({ x: imp.x, y: imp.y, z: imp.z }, true);
+      // Forward hop assist: if you're slow/stopped (e.g. pressed against a log
+      // or wall), carry forward so the jump clears it instead of dropping back
+      // on the same spot. Fast rolls are unaffected (already above the floor).
+      const fwd = frame.tangent.clone();
+      fwd.y = 0;
+      if (fwd.lengthSq() > 1e-4) {
+        fwd.normalize();
+        const curFwd = velocity.dot(fwd);
+        if (curFwd < JUMP_MIN_FORWARD) {
+          const add = (JUMP_MIN_FORWARD - curFwd) * mass;
+          this.body.applyImpulse({ x: fwd.x * add, y: 0, z: fwd.z * add }, true);
+        }
+      }
       this.events.onJump();
     }
+
+    if (this.obstacleCooldown > 0) this.obstacleCooldown -= dt;
 
     // --- Bounce pads -------------------------------------------------------
     if (this.bouncePadCooldown > 0) this.bouncePadCooldown -= dt;
