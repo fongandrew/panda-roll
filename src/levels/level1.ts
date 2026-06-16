@@ -14,7 +14,7 @@ import type {
 // just a couple of open cliffs and one chasm to jump. The pace rises toward the
 // finish via a steepening grade (§2).
 
-const DESC = 22; // descent control points (0..DESC); the finish is at DESC
+const DESC = 33; // descent control points (0..DESC); the finish is at DESC
 const PLATEAU = 4; // flat run-out points beyond the finish
 const controlPoints: Vec3Lit[] = [];
 const halfWidths: number[] = [];
@@ -32,7 +32,7 @@ const banks: number[] = [];
     // Widen through the branch section, pinch the late switchback.
     let hw = 6.5;
     if (p > 0.56 && p < 0.68) hw = 11; // branch: room for two lanes
-    else if (p > 0.72 && p < 0.82) hw = 4.8; // tight switchback
+    else if (p > 0.72 && p < 0.82) hw = 6; // late switchback (not too narrow)
     else if (p > 0.86) hw = 8; // open finish straight
     halfWidths.push(hw);
 
@@ -110,14 +110,14 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.65, lateral: -0.8, tier: 'food' },
   { t: 0.77, lateral: 0.55, tier: 'food' }, // inside line of the switchback
   { t: 0.88, lateral: -0.7, tier: 'food' },
-  // Coins: sparse, on ramps & risky lines.
-  { t: 0.31, lateral: 0.0, tier: 'coin', height: 3.2 }, // over the first ramp
+  // Coins: sparse, on ramps & risky lines (kept low so they're easy to grab).
+  { t: 0.31, lateral: 0.0, tier: 'coin', height: 2.2 }, // over the first ramp
   { t: 0.6, lateral: 0.85, tier: 'coin' }, // boost lane of the branch
   { t: 0.64, lateral: 0.85, tier: 'coin' },
-  { t: 0.83, lateral: 0.0, tier: 'coin', height: 3.5 }, // over the big ramp
-  // Red envelope jackpots — worth going out of your way for.
-  { t: 0.24, lateral: 0.98, tier: 'envelope' }, // right at the cliff edge
-  { t: 0.83, lateral: 0.0, tier: 'envelope', height: 5.0 }, // top of the big ramp arc
+  { t: 0.83, lateral: 0.0, tier: 'coin', height: 2.4 }, // over the big ramp
+  // Red envelope jackpots — worth going out of your way for, but reachable.
+  { t: 0.24, lateral: 0.85, tier: 'envelope' }, // near the cliff edge
+  { t: 0.83, lateral: 0.0, tier: 'envelope', height: 3.0 }, // over the big ramp
 ];
 
 const obstacles: ObstaclePlacement[] = [
@@ -135,7 +135,7 @@ export const LEVEL_1: LevelData = {
   name: 'Bamboo Descent',
   // Generous par: you get a time bonus for any relaxed finish, and going faster
   // just earns more (§4). A clean run is well under this.
-  parTime: 90,
+  parTime: 135,
   controlPoints,
   halfWidths,
   banks,

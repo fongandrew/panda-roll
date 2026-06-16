@@ -10,6 +10,7 @@ import {
 import { ChaseCamera } from '../camera/ChaseCamera';
 import { InputManager } from '../input/InputManager';
 import { Scoring } from '../scoring/Scoring';
+import { Mood } from '../scoring/Mood';
 import { AudioEngine } from '../audio/Audio';
 import { Particles } from '../fx/Particles';
 import { HUD } from '../ui/HUD';
@@ -38,6 +39,7 @@ export class Game {
   private physics = new Physics();
   private input!: InputManager;
   private scoring = new Scoring();
+  private mood = new Mood();
   private audio = new AudioEngine();
   private fx = new Particles();
   private world!: World;
@@ -164,22 +166,26 @@ export class Game {
         const jackpot = item.tier === 'coin' || item.tier === 'envelope';
         this.audio.pickup(result.streak, jackpot);
         this.popupAt(item.pos, `+${result.gained}`, TIER_COLOR[item.tier]);
+        this.mood.feed(item.tier);
       },
       onObstacle: (pos) => {
         this.audio.thud();
         this.chase.addShake(0.5);
         this.fx.burst(pos.clone().setY(pos.y + 0.5), new THREE.Color(0xbbbbbb), 12, 4, 0.5);
+        this.mood.upset(0.12);
       },
       onBamboo: (pos) => {
         // Light, friendly: the stalk topples (World) + a few leaves + soft tick.
         this.audio.land(0.2);
         this.fx.burst(pos.clone().setY(pos.y + 1), new THREE.Color(0x8fd46a), 6, 3, 0.5);
+        this.mood.upset(0.025);
       },
       onFall: (pos) => {
         this.audio.fall();
         this.panda.setExpression('dazed');
         this.chase.addShake(0.4);
         this.popupAt(pos, 'Oops!', '#ff8a8a');
+        this.mood.upset(0.22);
       },
       onFinish: () => this.finish(),
       onSurface: (s) => this.hud.setSurface(s.label),
@@ -277,6 +283,7 @@ export class Game {
     await this.audio.start();
     void this.gate.tryLock();
     this.scoring.reset();
+    this.mood.reset();
     this.world.resetCollectibles();
     this.world.resetBamboo();
     this.controller.spawnAtStart();
@@ -430,9 +437,11 @@ export class Game {
     // HUD.
     if (this.state === 'playing') {
       this.scoring.update(dt, s.airborne);
+      this.mood.update(dt);
       this.hud.setScore(this.scoring.liveScore);
       this.hud.setTime(this.runTime);
       this.hud.setCombo(this.scoring.streak, this.scoring.currentMultiplier, this.scoring.comboFraction);
+      this.hud.setMood(this.mood.value);
       this.hud.setSpeedFx(s.speed01);
     }
   }

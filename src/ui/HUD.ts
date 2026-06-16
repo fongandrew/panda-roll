@@ -11,11 +11,17 @@ export class HUD {
   private promptEl: HTMLElement;
   private popupLayer: HTMLElement;
   private speedFx: HTMLElement;
+  private moodFill: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
+      <div class="hud-mood" aria-label="Panda mood">
+        <span class="mood-face">😢</span>
+        <div class="mood-bar"><i id="hud-mood-fill"></i></div>
+        <span class="mood-face">😄</span>
+      </div>
       <div class="hud-top-left">
         <div class="hud-score" id="hud-score">0</div>
         <div class="hud-combo" id="hud-combo">x1</div>
@@ -41,6 +47,12 @@ export class HUD {
     this.surfaceEl = this.q('hud-surface');
     this.promptEl = this.q('hud-prompt');
     this.popupLayer = this.q('hud-popups');
+    this.moodFill = this.q('hud-mood-fill');
+  }
+
+  /** mood: 0 (sad) .. 1 (happy). */
+  setMood(mood: number): void {
+    this.moodFill.style.width = `${(Math.max(0, Math.min(1, mood)) * 100).toFixed(1)}%`;
   }
 
   private q(id: string): HTMLElement {

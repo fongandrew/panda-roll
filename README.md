@@ -58,6 +58,9 @@ is active. Plays in **landscape**; a rotate-device gate shows in portrait.
 - **Feel:** squash & stretch, speed lines + camera pullback + dust trail,
   rumble that tracks speed, panda expressions (scream at top speed, dazed on a
   fall), pickup pops, and finish-line confetti + score count-up.
+- **Mood-o-meter:** a top-center bar (😢 → 😄) that fills as the panda is fed
+  fruit/food/coins/hóngbāo and drops when it hits things or falls — it roughly
+  tracks how well you're doing.
 
 ## Architecture
 
@@ -96,8 +99,11 @@ fall spots, and one chasm to jump).
 ### Random levels
 
 The title and results screens have a **🎲 Random Level** button.
-`levels/generate.ts` procedurally builds a `LevelData` from a seed, with guard
-rails distilled from playtesting so every output is sound: a tapered descent +
+`levels/generate.ts` procedurally builds a `LevelData` from a seed. Each pick a
+**theme** (Bamboo Forest / Frozen Pass / Rocky Gorge / Speedway / Muddy Meadow)
+that biases the surface palette and feature density, on top of widely-varied
+geometry. Guard rails distilled from playtesting keep every output sound: a
+tapered descent +
 flat run-out, bounded curvature, mostly-grass surfaces (never low-grip on a jump
 approach), at most one short chasm placed on the straightest nearby section with
 a boost approach + a full row of bounce pads (and falling in always respawns you

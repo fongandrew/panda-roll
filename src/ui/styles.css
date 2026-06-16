@@ -177,10 +177,44 @@ body {
   }
 }
 
-/* ---- Pause button ---- */
+/* ---- Mood-o-meter (top center) ---- */
+.hud-mood {
+  position: absolute;
+  top: calc(8px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.mood-face {
+  font-size: 22px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+
+.mood-bar {
+  width: min(40vw, 220px);
+  height: 13px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+}
+
+.mood-bar > i {
+  display: block;
+  height: 100%;
+  width: 50%;
+  background: linear-gradient(90deg, #ff7a7a, #ffd23d 55%, #74e08a);
+  transition: width 0.2s ease-out;
+}
+
+/* ---- Pause button (sits just below the mood meter) ---- */
 .pause-btn {
   position: absolute;
-  top: calc(10px + var(--safe-t));
+  top: calc(40px + var(--safe-t));
   right: 50%;
   transform: translateX(50%);
   width: 44px;
