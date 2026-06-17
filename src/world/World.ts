@@ -190,7 +190,7 @@ export class World {
     if (!s) return 0;
     if (Math.sign(lateralNorm) !== s.side) return 0;
     const pt = this.toPlayT(t);
-    const endT = 0.86;
+    const endT = s.tEnd ?? 0.86;
     if (pt < s.tStart || pt > endT) return 0;
     // Inside a fork gap the lanes merge at ground level.
     for (const f of s.forks) if (pt >= f.tStart && pt <= f.tEnd) return 0;
@@ -1005,7 +1005,9 @@ export class World {
         fr.pos
           .clone()
           .addScaledVector(right, ln * fr.halfWidth)
-          .addScaledVector(fr.up, this.surfaceHeight(0, ln) - 0.1),
+          // A hair ABOVE the track edge so the apron overlaps it (no thin dark
+          // vertical face — that was the crack at the start line).
+          .addScaledVector(fr.up, this.surfaceHeight(0, ln) + 0.06),
       );
       far.push(farBase.clone().addScaledVector(right, ln * 2.0 * fr.halfWidth).setY(surfaceY - 70));
     }

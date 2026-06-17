@@ -44,6 +44,7 @@ export interface ShelfConfig {
   height: number;
   innerLN: number;
   tStart: number;
+  tEnd?: number;
   forks: { tStart: number; tEnd: number }[];
 }
 
@@ -72,6 +73,7 @@ export interface LevelConfig {
   laneLow: SurfaceId | null; // a slower "low" lane on one side
   moundForks: boolean; // widened sections get a tall central hill (L/R fork)
   shelf: ShelfConfig | null; // a raised "high lane" (the fast line) on one side
+  endFlourish: boolean; // a little gauntlet (ramp + coins + rocks) near the finish
   gap: boolean;
   bridges: number; // narrow sections with drops on BOTH sides
   gradeBase: number;
@@ -110,11 +112,17 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     const b: Band = { start, end: start + 0.12 };
     if (!branches.some((o) => overlaps(o, b, 0.04))) branches.push(b);
   }
-  // Narrow bridge bands (drops on both sides), spread across the course.
+  // Narrow bridge bands (drops on both sides), spread across the course. Keep
+  // them out of the high-lane shelf segment (a raised one-sided lane and a
+  // narrow drop-both-sides bridge can't share the same stretch).
+  const shelfBand: Band | null = cfg.shelf
+    ? { start: cfg.shelf.tStart - 0.03, end: (cfg.shelf.tEnd ?? 0.86) + 0.03 }
+    : null;
   const bridgeBands: Band[] = [];
   for (let k = 0; k < cfg.bridges; k++) {
     const start = 0.18 + (k + 0.5) * (0.66 / Math.max(1, cfg.bridges)) + rng(-0.015, 0.015);
     const b: Band = { start, end: start + 0.04 };
+    if (shelfBand && overlaps(shelfBand, b, 0)) continue;
     if (!bridgeBands.some((o) => overlaps(o, b, 0.04)) && !branches.some((o) => overlaps(o, b, 0.02))) {
       bridgeBands.push(b);
     }
@@ -301,14 +309,19 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       rampPts.push({ t: f.tStart - 0.02, lateral: rampLat });
     });
   }
-  for (let i = 0; i < maxRamps * 6 && ramps.length < maxRamps; i++) {
-    if (cfg.shelf) break; // shelf courses use the fixed launch lips above
+  // Scattered centre jumps fill the rest of the course (outside any high-lane
+  // segment, which already has its own launch lips). On a pure-shelf course
+  // like Frozen Rush the shelf spans nearly everything, so these all skip and
+  // only the lips remain; on Icy Bridges the small shelf leaves room for jumps.
+  const shelfLips = ramps.length;
+  for (let i = 0; i < maxRamps * 8 && ramps.length < shelfLips + maxRamps; i++) {
     const t = rng(0.16, 0.86);
     if (gapBand && Math.abs(t - gapBand.start) < 0.1) continue;
     if (onBridgeTight(t) || onFork(t)) continue;
+    if (shelfBand && t > shelfBand.start && t < shelfBand.end) continue;
     if (rampPts.some((rt) => Math.abs(rt.t - t) < 0.07)) continue;
-    ramps.push({ t, lateral: rampLat, length: rng(0.03, 0.05), rise: rng(2.6, 4.2), width: 0.6 });
-    rampPts.push({ t, lateral: rampLat });
+    ramps.push({ t, lateral: 0, length: rng(0.03, 0.05), rise: rng(2.6, 4.2), width: 0.6 });
+    rampPts.push({ t, lateral: 0 });
   }
   for (let i = 0; i < irng(1, 2); i++) {
     const t = rng(0.18, 0.86);
@@ -382,6 +395,14 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   } else if (branches.length > 0) {
     collectibles.push({ t: (branches[0].start + branches[0].end) / 2, lateral: -0.78, tier: 'envelope' });
   }
+  // A little gauntlet just before the finish so the end isn't a quiet coast: a
+  // jump over a centre coin, flanked by a snack and a closing envelope.
+  if (cfg.endFlourish) {
+    ramps.push({ t: 0.88, lateral: 0, length: 0.04, rise: 3.2, width: 0.6 });
+    collectibles.push({ t: 0.88, lateral: 0, tier: 'coin', height: 2.4 });
+    collectibles.push({ t: 0.85, lateral: 0.55, tier: 'food' });
+    collectibles.push({ t: 0.92, lateral: 0, tier: 'envelope', height: 1.2 });
+  }
   const safeCollectibles = collectibles.filter((c) => !inChasm(c.t));
 
   // --- Obstacles ---------------------------------------------------------
@@ -414,6 +435,30 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       { t: 0.27, lateral: -0.3, type: 'rock' },
     ];
     obstacles.push(...opener);
+  }
+
+  // Drop one obstacle in the lull between consecutive bridges, alternating
+  // sides, so crossing the bridges means actively steering — not just holding a
+  // straight line from one to the next.
+  if (bridgeBands.length >= 2) {
+    const sorted = [...bridgeBands].sort((a, b) => a.start - b.start);
+    let side = 1;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const midT = (sorted[i].end + sorted[i + 1].start) / 2;
+      if (sorted[i + 1].start - sorted[i].end < 0.06) continue; // too tight to fit
+      if (shelfBand && overlaps({ start: midT, end: midT }, shelfBand, 0.02)) continue;
+      obstacles.push({ t: midT, lateral: side * 0.42, type: pick(cfg.obstacleTypes) });
+      side *= -1;
+    }
+  }
+
+  // Closing gauntlet near the finish (paired with the end-flourish collectibles).
+  if (cfg.endFlourish) {
+    obstacles.push(
+      { t: 0.83, lateral: -0.45, type: 'rock' },
+      { t: 0.86, lateral: 0.45, type: 'log' },
+      { t: 0.905, lateral: -0.28, type: 'rock' },
+    );
   }
 
   const parTime = Math.max(90, Math.min(280, Math.round((descentLen / 13) * 1.5)));
@@ -452,6 +497,7 @@ const base = {
   laneLow: null as SurfaceId | null,
   moundForks: false,
   shelf: null as ShelfConfig | null,
+  endFlourish: false,
 };
 
 const GENTLE_MEADOW = buildLevel({
@@ -500,9 +546,10 @@ const HURDLE_RUN = buildLevel({
   cliffCount: [0, 1],
   rampCount: [3, 4],
   obstacleCount: [12, 15], // lots of hurdles, on the reward line
-  obstacleTypes: ['fence', 'fence', 'log'],
+  obstacleTypes: ['fence', 'fence', 'log', 'rock'], // a few rocks to mix it up
   obstacleSpread: 0.25,
   hurdleLine: true, // fruit line runs through the hurdles
+  endFlourish: true, // a final jump + rocks so the finish isn't a flat coast
   gap: false,
   bridges: 0,
   gradeBase: 0.1,
@@ -573,6 +620,7 @@ const WINDING_WAY = buildLevel({
   obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.45,
   moundForks: true, // tall central hills split the path left/right
+  endFlourish: true, // a closing jump + rocks so the run-in has a finale
   // No chasm: the curves + central-hill forks + ramps are the challenge, and a
   // chasm on so curvy a line tends to fling you off on the landing.
   gap: false,
@@ -592,18 +640,31 @@ const ICY_BRIDGES = buildLevel({
   ampB: 12,
   freqB: 8,
   baseHW: 7,
-  branches: 1, // a fork; the bridges add the other "different paths"
+  branches: 1, // the opening central-hill fork (see moundForks)
   grippy: GRIPPY,
   slippery: SLIPPERY,
   patchCount: [10, 12],
   iceBias: 0.95,
   cliffCount: [1, 2],
-  rampCount: [3, 4], // more jumps
+  rampCount: [3, 4], // jumps scattered through
   obstacleCount: [5, 8],
   obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.35,
-  gap: true,
-  bridges: 7, // lots of narrow drops-both-sides crossings
+  // The finale course: it folds in elements from the earlier ones — an opening
+  // fork/ridge (Winding Way), a high/low lane segment (Frozen Rush), jumps, and
+  // obstacles tucked between the bridges so crossing them takes real steering.
+  moundForks: true,
+  shelf: {
+    side: 1,
+    height: 5,
+    innerLN: 0.05,
+    tStart: 0.6,
+    tEnd: 0.72,
+    forks: [{ tStart: 0.655, tEnd: 0.7 }],
+  },
+  endFlourish: true,
+  gap: false,
+  bridges: 12, // many candidates; the fork & shelf zones thin them out
   gradeBase: 0.11,
   gradeSteep: 0.34,
 });

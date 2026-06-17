@@ -105,6 +105,8 @@ export interface LevelData {
     height: number;
     innerLN: number;
     tStart: number;
+    /** End of the high-lane segment (defaults to 0.86 = most of the course). */
+    tEnd?: number;
     forks: { tStart: number; tEnd: number }[];
   };
   /** How high (world units) the grassy side hills rise at the track edge. */
