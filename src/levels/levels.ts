@@ -429,6 +429,13 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     collectibles.push({ t: 0.85, lateral: 0.55, tier: 'food' });
     collectibles.push({ t: 0.92, lateral: 0, tier: 'envelope', height: 1.2 });
   }
+  // A short fruit run-in (with a dumpling) guiding you over the otherwise flat,
+  // empty last stretch into the finish-line coin.
+  for (let i = 0; i < 6; i++) {
+    const t = 0.925 + (i / 6) * 0.06; // ~0.925 .. ~0.985
+    collectibles.push({ t, lateral: 0.3 * Math.sin(i * 1.6 + weavePhase), tier: 'fruit' });
+  }
+  collectibles.push({ t: 0.955, lateral: -0.35, tier: 'food' });
   const safeCollectibles = collectibles.filter((c) => !inChasm(c.t));
 
   // --- Obstacles ---------------------------------------------------------

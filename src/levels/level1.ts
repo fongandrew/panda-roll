@@ -114,6 +114,11 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.31, lateral: 0.0, tier: 'coin', height: 2.2 }, // over the first ramp
   { t: 0.6, lateral: 0.85, tier: 'coin' }, // outer lane of the branch
   { t: 0.64, lateral: 0.85, tier: 'coin' },
+  // Finish run-in: a few fruit + a dumpling over the flat last stretch so it
+  // leads into the finish-line coin instead of coasting across empty ground.
+  { t: 0.95, lateral: -0.3, tier: 'fruit' },
+  { t: 0.965, lateral: 0.0, tier: 'food' },
+  { t: 0.98, lateral: 0.25, tier: 'fruit' },
   // Red envelope jackpots — worth going out of your way for, but reachable.
   // (The big ramp at 0.83 carries just the envelope — no coin stacked on it.)
   { t: 0.24, lateral: 0.85, tier: 'envelope' }, // near the cliff edge

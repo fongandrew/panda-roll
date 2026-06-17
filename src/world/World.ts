@@ -826,7 +826,20 @@ export class World {
           dummy.rotation.set((Math.random() - 0.5) * 0.15, Math.random() * Math.PI, (Math.random() - 0.5) * 0.15);
           dummy.scale.setScalar(scale);
           dummy.updateMatrix();
-          bamboo.setMatrixAt(bi++, dummy.matrix);
+          const meshIndex = bi++;
+          bamboo.setMatrixAt(meshIndex, dummy.matrix);
+          // Ridge bamboo snaps too — charging straight over a fork mows it down.
+          this.bambooStalks.push({
+            pos: p.clone(),
+            radius: 1.1,
+            snapped: false,
+            meshIndex,
+            matrix: dummy.matrix.clone(),
+            falling: false,
+            fallTime: 0,
+            pivot: p.clone().addScaledVector(fr.up, -3 * scale),
+            axis: new THREE.Vector3(1, 0, 0),
+          });
         }
       }
     }
