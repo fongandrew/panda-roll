@@ -99,37 +99,7 @@ export class World {
     this.buildCollectibles();
     this.buildScenery();
     this.buildGaps();
-    this.buildOverpasses();
     this.buildStartFinish();
-  }
-
-  /** Decorative bridge spans the path passes under (no collider). */
-  private buildOverpasses(): void {
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8a6b46, roughness: 0.85 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.8 });
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x9a9488, roughness: 0.95, flatShading: true });
-    for (const pt of this.level.overpasses ?? []) {
-      const fr = this.spline.frameAt(this.toSplineT(pt));
-      const hw = fr.halfWidth;
-      const span = hw * 2 + 10;
-      const clear = 8.5; // height of the underside above the track
-      const quat = new THREE.Quaternion().setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent),
-      );
-      const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.quaternion.copy(quat);
-        m.position.copy(fr.pos.clone().addScaledVector(fr.right, x).addScaledVector(fr.up, y));
-        m.castShadow = true;
-        this.group.add(m);
-      };
-      add(new THREE.BoxGeometry(span, 1.0, 6), deckMat, 0, clear); // deck
-      add(new THREE.BoxGeometry(span, 0.9, 0.5), railMat, 0, clear + 0.9); // rail
-      // Pillars down each side.
-      for (const sx of [-1, 1]) {
-        add(new THREE.BoxGeometry(1.4, clear + 6, 1.4), pillarMat, sx * (hw + 3), (clear - 6) / 2);
-      }
-    }
   }
 
   /** Playable t (0..1, start..finish) -> spline arc-length t. */
@@ -190,9 +160,65 @@ export class World {
     return this.level.bankHeight * f * f; // grassy hill
   }
 
-  /** Total surface height at (t, lateralNorm): ramp on the playable band, hill/cliff beyond. */
+  /** Tall central hill in "fork" sections — the path splits left/right around it. */
+  private moundHeight(t: number, lateralNorm: number): number {
+    const mounds = this.level.mounds;
+    if (!mounds || mounds.length === 0) return 0;
+    const a = Math.abs(lateralNorm);
+    if (a > 0.5) return 0;
+    const pt = this.toPlayT(t);
+    let h = 0;
+    for (const m of mounds) {
+      if (pt < m.tStart || pt > m.tEnd) continue;
+      const fadeT = Math.min(1, Math.min(pt - m.tStart, m.tEnd - pt) / 0.05);
+      const latF = 0.5 + 0.5 * Math.cos((a / 0.5) * Math.PI); // 1 at centre, 0 by 0.5
+      h = Math.max(h, 12 * Math.max(0, fadeT) * latF);
+    }
+    return h;
+  }
+
+  /** A continuous raised "high lane" (the fast line) on one side. The inner edge
+   * toward centre is always a steep step, so once you're up there a slip toward
+   * the middle drops you off onto the slow low lane. The whole lane dips back
+   * down to ground level at each fork band (and ramps up from ground at its
+   * start), so the forks are the only places to climb on or hop back on. */
+  private shelfHeight(t: number, lateralNorm: number): number {
+    const s = this.level.shelf;
+    if (!s) return 0;
+    if (Math.sign(lateralNorm) !== s.side) return 0;
+    const pt = this.toPlayT(t);
+    if (pt < s.tStart || pt > 0.93) return 0;
+    const a = Math.abs(lateralNorm);
+    // Lateral profile: flat (low) until innerLN, then a short steep step up to
+    // the full plateau height. One-column-wide, so it reads as a small cliff.
+    const edge = 0.15;
+    let latF: number;
+    if (a <= s.innerLN) latF = 0;
+    else if (a >= s.innerLN + edge) latF = 1;
+    else latF = smoothstep((a - s.innerLN) / edge);
+    // Longitudinal envelope: ramp up from ground at the start, then dip back to
+    // ground through each fork so the two lanes merge there.
+    let env = smoothstep(Math.min(1, (pt - s.tStart) / 0.04));
+    for (const f of s.forks) {
+      if (pt < f.tStart || pt > f.tEnd) continue;
+      const mid = (f.tStart + f.tEnd) / 2;
+      const halfw = (f.tEnd - f.tStart) / 2 || 1;
+      const d = Math.min(1, Math.abs(pt - mid) / halfw); // 0 at centre, 1 at edges
+      env = Math.min(env, smoothstep(d)); // valley dipping to 0 at the fork centre
+    }
+    // Taper out before the run-out so it doesn't leave a ledge at the finish.
+    if (pt > 0.86) env *= Math.max(0, 1 - (pt - 0.86) / 0.07);
+    return s.height * latF * Math.max(0, env);
+  }
+
+  /** Total surface height at (t, lateralNorm): ramps + central mounds on the
+   * playable band, hills/cliffs beyond, plus the high-lane shelf on its side. */
   private surfaceHeight(t: number, lateralNorm: number): number {
-    return Math.abs(lateralNorm) <= 1 ? this.rampHeight(t, lateralNorm) : this.bankHeight(t, lateralNorm);
+    const base =
+      Math.abs(lateralNorm) <= 1
+        ? this.rampHeight(t, lateralNorm) + this.moundHeight(t, lateralNorm)
+        : this.bankHeight(t, lateralNorm);
+    return base + this.shelfHeight(t, lateralNorm);
   }
 
   getSurfaceAt(t: number, lateralNorm: number): SurfaceMaterial {
@@ -483,7 +509,7 @@ export class World {
       const base = fr.pos
         .clone()
         .addScaledVector(fr.right, o.lateral * fr.halfWidth)
-        .addScaledVector(fr.up, this.rampHeight(ot, o.lateral));
+        .addScaledVector(fr.up, this.surfaceHeight(ot, o.lateral));
 
       let mesh: THREE.Mesh;
       let colliderDesc: RAPIER.ColliderDesc;
@@ -556,7 +582,7 @@ export class World {
       const pos = fr.pos
         .clone()
         .addScaledVector(fr.right, b.lateral * fr.halfWidth)
-        .addScaledVector(fr.up, this.rampHeight(bt, b.lateral) + 0.25);
+        .addScaledVector(fr.up, this.surfaceHeight(bt, b.lateral) + 0.25);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(this.bouncePadRadius, this.bouncePadRadius * 1.1, 0.5, 18), mat);
       const m = new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent);
       mesh.quaternion.setFromRotationMatrix(m);
@@ -615,7 +641,7 @@ export class World {
     for (const c of placements) {
       const ct = this.toSplineT(c.t);
       const fr = this.spline.frameAt(ct);
-      const surfH = this.rampHeight(ct, c.lateral);
+      const surfH = this.surfaceHeight(ct, c.lateral);
       const pos = fr.pos
         .clone()
         .addScaledVector(fr.right, c.lateral * fr.halfWidth)
@@ -717,13 +743,15 @@ export class World {
     // the fall spots read as gaps). Instanced for perf (§10). Stalks near the
     // playable edge don't block — rolling into one snaps it off and slows the
     // panda slightly (kid-friendly), tracked as data, not colliders.
-    const bambooCount = 420;
+    // Reserve headroom in the pool for the mound-divider bamboo placed below.
+    const forestBudget = 420;
+    const bambooCount = forestBudget + (this.level.mounds?.length ?? 0) * 32;
     const bambooGeo = new THREE.CylinderGeometry(0.16, 0.22, 6, 6);
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0x6fae3f, roughness: 0.9 });
     const bamboo = new THREE.InstancedMesh(bambooGeo, bambooMat, bambooCount);
     this.bambooMesh = bamboo;
     let bi = 0;
-    for (let i = 0; i < bambooCount * 2 && bi < bambooCount; i++) {
+    for (let i = 0; i < forestBudget * 2 && bi < forestBudget; i++) {
       const t = Math.random();
       const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
       if (this.isOpenEdge(t, side)) continue; // leave cliffs open
@@ -761,12 +789,37 @@ export class World {
         });
       }
     }
+    // Dense bamboo growing along the crest of each central-hill fork, so the
+    // divider reads as a real wall of bamboo splitting the path left/right.
+    for (const m of this.level.mounds ?? []) {
+      const steps = 14;
+      for (let i = 0; i <= steps && bi < bambooCount; i++) {
+        const pt = m.tStart + (m.tEnd - m.tStart) * (i / steps);
+        const t = this.toSplineT(pt);
+        const fr = this.spline.frameAt(t);
+        for (const ln of [-0.12, 0.12]) {
+          if (bi >= bambooCount) break;
+          const h = this.surfaceHeight(t, ln) + 2.4;
+          const p = fr.pos
+            .clone()
+            .addScaledVector(fr.right, ln * fr.halfWidth)
+            .addScaledVector(fr.up, h);
+          const scale = 0.8 + Math.random() * 0.7;
+          dummy.position.copy(p);
+          dummy.rotation.set((Math.random() - 0.5) * 0.15, Math.random() * Math.PI, (Math.random() - 0.5) * 0.15);
+          dummy.scale.setScalar(scale);
+          dummy.updateMatrix();
+          bamboo.setMatrixAt(bi++, dummy.matrix);
+        }
+      }
+    }
+
     bamboo.count = bi;
     bamboo.castShadow = true;
     this.group.add(bamboo);
 
     // A few darker conifers up top for a wooded mountain feel.
-    const treeCount = 90;
+    const treeCount = 130;
     const treeGeo = new THREE.ConeGeometry(2.2, 7, 7);
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 1, flatShading: true });
     const trees = new THREE.InstancedMesh(treeGeo, treeMat, treeCount);
@@ -792,16 +845,39 @@ export class World {
     trees.castShadow = true;
     this.group.add(trees);
 
-    // Faint ground far below for depth (no collider; falls are handled by reset).
+    // A broad, rolling green valley floor far below, so the course reads as
+    // sitting in a landscape instead of floating in empty sky. Undulating +
+    // vertex-coloured for depth; no collider (falls are handled by reset).
     const minY = Math.min(...this.level.controlPoints.map((p) => p.y));
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(4000, 4000),
-      new THREE.MeshStandardMaterial({ color: 0x3c6b46, roughness: 1 }),
+    const midZ = this.level.controlPoints[Math.floor(this.level.controlPoints.length / 2)].z;
+    const valGeo = new THREE.PlaneGeometry(7000, 7000, 80, 80);
+    const vpos = valGeo.attributes.position as THREE.BufferAttribute;
+    const low = new THREE.Color(0x3f7a44);
+    const high = new THREE.Color(0x66ab55);
+    const vcol: number[] = [];
+    for (let i = 0; i < vpos.count; i++) {
+      const x = vpos.getX(i);
+      const yy = vpos.getY(i); // plane local y -> world z after rotation
+      // Rolling hills, taller toward the far edges to suggest distant ranges.
+      const r = Math.hypot(x, yy);
+      const h =
+        34 * Math.sin(x * 0.0016) * Math.cos(yy * 0.0014) +
+        18 * Math.sin(x * 0.004 + yy * 0.003) +
+        (r > 1800 ? (r - 1800) * 0.09 : 0);
+      vpos.setZ(i, h);
+      const c = low.clone().lerp(high, clamp((h + 30) / 90, 0, 1));
+      vcol.push(c.r, c.g, c.b);
+    }
+    valGeo.setAttribute('color', new THREE.Float32BufferAttribute(vcol, 3));
+    valGeo.computeVertexNormals();
+    const valley = new THREE.Mesh(
+      valGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }),
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, minY - 60, this.level.controlPoints[Math.floor(this.level.controlPoints.length / 2)].z);
-    ground.receiveShadow = true;
-    this.group.add(ground);
+    valley.rotation.x = -Math.PI / 2;
+    valley.position.set(0, minY - 70, midZ);
+    valley.receiveShadow = true;
+    this.group.add(valley);
   }
 
   /** Rock cliff faces walling each chasm slot, with a river at the bottom. */
@@ -848,8 +924,14 @@ export class World {
         }
         return pts;
       };
-      const gs = this.toSplineT(g.tStart);
-      const ge = this.toSplineT(g.tEnd);
+      // Pull the wall curtains a touch OUTSIDE the cut so each one tucks under
+      // the intact floor at its cross-section — that hides the wall's top edge
+      // and stops the thin sliver of sky that otherwise shows at the near lip
+      // (the floor is tessellated in discrete rows that don't land exactly on
+      // the gap boundary).
+      const MARGIN = 0.006;
+      const gs = this.toSplineT(g.tStart) - MARGIN;
+      const ge = this.toSplineT(g.tEnd) + MARGIN;
       const topA = edgeTops(gs);
       const topB = edgeTops(ge);
       const drop = (p: THREE.Vector3) => p.clone().setY(p.y - DEPTH);

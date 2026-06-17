@@ -80,8 +80,7 @@ const banks: number[] = [];
 
 // The single chasm to jump — placed on a straight section so the bounce-jump
 // lands cleanly on track (a jump on a curve drifts you off the side). Short,
-// with a boost approach + a full row of bounce pads. Falling in respawns you on
-// the far side (§5).
+// with a full row of bounce pads. Falling in respawns you on the far side (§5).
 const GAP: Gap = { tStart: 0.4, tEnd: 0.406, exitT: 0.42 };
 
 // Sparse open cliffs — the only spots where the side hills don't catch you.
@@ -113,7 +112,7 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.88, lateral: -0.7, tier: 'food' },
   // Coins: sparse, on ramps & risky lines (kept low so they're easy to grab).
   { t: 0.31, lateral: 0.0, tier: 'coin', height: 2.2 }, // over the first ramp
-  { t: 0.6, lateral: 0.85, tier: 'coin' }, // boost lane of the branch
+  { t: 0.6, lateral: 0.85, tier: 'coin' }, // outer lane of the branch
   { t: 0.64, lateral: 0.85, tier: 'coin' },
   { t: 0.83, lateral: 0.0, tier: 'coin', height: 2.4 }, // over the big ramp
   // Red envelope jackpots — worth going out of your way for, but reachable.
@@ -144,19 +143,12 @@ export const LEVEL_1: LevelData = {
   finishControlIndex: DESC,
   openEdges,
   gaps: [GAP],
-  // Natural surfaces — mostly grass, with a few meaningful patches (not a
-  // rainbow). Each is a real line-choice: a fast stone path, a boost reward
-  // lane, a risky ice corner, sticky mud, and slippery leaves. The jump
-  // approach is grass + boost (grippy & fast) so the chasm is fair.
+  // Three surfaces only: grass (default), ice (fast/slippery), mud (slow).
   surfaceZones: [
-    { tStart: 0.08, tEnd: 0.16, surface: 'stone' },
-    { tStart: 0.26, tEnd: 0.33, surface: 'gravel' },
-    { tStart: 0.34, tEnd: 0.395, surface: 'boost' }, // speed into the jump
-    { tStart: 0.58, tEnd: 0.64, lateralMin: 0.2, lateralMax: 1, surface: 'boost' }, // branch
-    { tStart: 0.66, tEnd: 0.72, surface: 'ice' }, // risk corner
-    { tStart: 0.74, tEnd: 0.82, surface: 'leaves' }, // slippery switchback
+    { tStart: 0.26, tEnd: 0.33, surface: 'mud' }, // slow patch
+    { tStart: 0.66, tEnd: 0.72, surface: 'ice' }, // risky fast corner
+    { tStart: 0.74, tEnd: 0.82, surface: 'ice' }, // slippery switchback
     { tStart: 0.86, tEnd: 0.9, surface: 'mud' },
-    { tStart: 0.94, tEnd: 1.0, surface: 'stone' }, // finish straight
   ],
   ramps: [
     { t: 0.31, lateral: 0.0, length: 0.03, rise: 2.6, width: 0.5 },

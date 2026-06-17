@@ -97,8 +97,16 @@ export interface LevelData {
   openEdges: OpenEdge[];
   /** Chasms to jump across. */
   gaps: Gap[];
-  /** Playable-t positions of decorative bridge spans the path passes under. */
-  overpasses?: number[];
+  /** Tall central hills that split the (widened) track into left/right forks. */
+  mounds?: { tStart: number; tEnd: number }[];
+  /** A continuous raised "high lane" on one side with fork on/off ramps. */
+  shelf?: {
+    side: 1 | -1;
+    height: number;
+    innerLN: number;
+    tStart: number;
+    forks: { tStart: number; tEnd: number }[];
+  };
   /** How high (world units) the grassy side hills rise at the track edge. */
   bankHeight: number;
   /**

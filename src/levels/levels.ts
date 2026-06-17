@@ -17,6 +17,9 @@ import { LEVEL_1 } from './level1';
 // all the guard rails (tapered descent + flat run-out, chasms only on straight
 // sections with full bounce-pad rows, collectibles off chasms, etc.). Each
 // config has a fixed seed so the course is consistent every time.
+//
+// Only three surfaces exist across every level: grass (default), ice (fast &
+// slippery — the fast line) and mud (slow & sticky — the slow zone).
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -36,6 +39,14 @@ interface Band {
 const overlaps = (a: Band, b: Band, pad = 0): boolean =>
   a.start < b.end + pad && b.start < a.end + pad;
 
+export interface ShelfConfig {
+  side: 1 | -1;
+  height: number;
+  innerLN: number;
+  tStart: number;
+  forks: { tStart: number; tEnd: number }[];
+}
+
 export interface LevelConfig {
   id: string;
   name: string;
@@ -46,7 +57,7 @@ export interface LevelConfig {
   ampB: number;
   freqB: number; // wiggle
   baseHW: number; // track width
-  branches: number; // alternate "tracks down"
+  branches: number; // alternate "tracks down" (widened sections)
   grippy: SurfaceId[];
   slippery: SurfaceId[];
   patchCount: [number, number];
@@ -57,9 +68,10 @@ export interface LevelConfig {
   obstacleTypes: ObstacleType[];
   obstacleSpread: number; // lateral spread (small = central hurdles)
   hurdleLine: boolean; // align the collectible line with the hurdles
-  iceBase: boolean; // the whole track is ice (a few grippier patches over it)
-  laneLow: SurfaceId | null; // a grippier "low" lane on one side
-  overpasses: number; // decorative bridge spans the path passes under
+  iceBase: boolean; // the whole track is ice (a few slower patches over it)
+  laneLow: SurfaceId | null; // a slower "low" lane on one side
+  moundForks: boolean; // widened sections get a tall central hill (L/R fork)
+  shelf: ShelfConfig | null; // a raised "high lane" (the fast line) on one side
   gap: boolean;
   bridges: number; // narrow sections with drops on BOTH sides
   gradeBase: number;
@@ -112,6 +124,7 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     if (p > 0.88) return cfg.baseHW + 1.5; // open finish straight
     if (bridgeBands.some((b) => p >= b.start && p <= b.end)) return 4.2; // narrow bridge
     if (branches.some((b) => p >= b.start && p <= b.end)) return cfg.baseHW + 4;
+    if (cfg.shelf) return cfg.baseHW + 2; // room for the high & low lanes
     return cfg.baseHW;
   };
 
@@ -163,13 +176,27 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     cliffBands.push(b);
   }
 
-  // --- Base surfaces (full-track ice + a grippier "low" lane) ------------
+  // --- Base surfaces -----------------------------------------------------
   const gaps: Gap[] = [];
   const bouncePads: BouncePadPlacement[] = [];
   const surfaceZones: SurfaceZone[] = [];
   if (cfg.iceBase) surfaceZones.push({ tStart: 0, tEnd: 1, surface: 'ice' });
   if (cfg.laneLow) {
     surfaceZones.push({ tStart: 0, tEnd: 1, lateralMin: -1, lateralMax: -0.25, surface: cfg.laneLow });
+  }
+  // The raised "high lane" stays the fast ice base; the low ground beside it is
+  // slow mud, so the ideal (fast) line is the high lane and dropping off it
+  // dumps you onto the slow stuff until the next fork.
+  if (cfg.shelf) {
+    const s = cfg.shelf;
+    const cut = s.innerLN + 0.15;
+    surfaceZones.push({
+      tStart: s.tStart,
+      tEnd: 1,
+      lateralMin: s.side > 0 ? -1 : cut,
+      lateralMax: s.side > 0 ? cut : 1,
+      surface: 'mud',
+    });
   }
   let gapBand: Band | null = null;
   let approachBand: Band | null = null;
@@ -209,7 +236,8 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       gaps.push({ tStart: gt, tEnd: gt + 0.006, exitT: gt + 0.02 });
       gapBand = { start: gt, end: gt + 0.006 };
       approachBand = { start: gt - 0.1, end: gt + 0.05 };
-      surfaceZones.push({ tStart: gt - 0.05, tEnd: gt - 0.004, surface: 'boost' });
+      // A fast ice run-up helps clear the chasm; the bounce-pad row does the rest.
+      surfaceZones.push({ tStart: gt - 0.05, tEnd: gt - 0.004, surface: 'ice' });
       for (const lateral of [-1.0, -0.5, 0, 0.5, 1.0]) bouncePads.push({ t: gt - 0.005, lateral });
     }
   }
@@ -228,16 +256,14 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     surfaceZones.push({ tStart: band.start, tEnd: band.end, surface });
     placedBands.push(band);
   }
-  for (const branch of branches) {
-    if (!clearOfChasm(branch, 0.02)) continue;
-    const right = chance(0.5);
-    surfaceZones.push({
-      tStart: branch.start + 0.01,
-      tEnd: branch.end - 0.01,
-      lateralMin: right ? 0.2 : -1,
-      lateralMax: right ? 1 : -0.2,
-      surface: 'boost',
-    });
+
+  // --- Central-hill forks on the widened branch sections -----------------
+  const mounds: { tStart: number; tEnd: number }[] = [];
+  if (cfg.moundForks) {
+    for (const branch of branches) {
+      if (!clearOfChasm(branch, 0.03)) continue;
+      mounds.push({ tStart: branch.start, tEnd: branch.end });
+    }
   }
 
   // --- Extra open cliffs (one-sided), away from the chasm/bridges --------
@@ -247,24 +273,31 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     const band: Band = { start, end: start + rng(0.05, 0.08) };
     if (!clearOfChasm(band, 0.05)) continue;
     if (cliffBands.some((b) => overlaps(b, band, 0.06))) continue;
-    openEdges.push({ side: pick(['left', 'right'] as const), tStart: band.start, tEnd: band.end });
+    // Don't open a cliff on the side the high lane occupies (it owns that edge).
+    const sides: ('left' | 'right')[] = cfg.shelf
+      ? [cfg.shelf.side > 0 ? 'left' : 'right']
+      : ['left', 'right'];
+    openEdges.push({ side: pick(sides), tStart: band.start, tEnd: band.end });
     cliffBands.push(band);
   }
 
-  // --- Ramps + extra bounce pads ----------------------------------------
+  // --- Ramps (ski jumps) + extra bounce pads -----------------------------
   const ramps: RampPlacement[] = [];
-  const rampTs: number[] = [];
+  const rampPts: { t: number; lateral: number }[] = [];
   const maxRamps = irng(cfg.rampCount[0], cfg.rampCount[1]);
   const nearBridge = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.04 && t < b.end + 0.04);
-  // Ramps may sit between bridges (tighter avoidance) so there's room for jumps.
   const onBridgeTight = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.018 && t < b.end + 0.018);
+  const onFork = (t: number): boolean => !!cfg.shelf && cfg.shelf.forks.some((f) => t > f.tStart - 0.03 && t < f.tEnd + 0.03);
+  // With a high lane, the ski jumps live up on the fast line (off the forks).
+  const rampLat = cfg.shelf ? cfg.shelf.side * 0.55 : 0;
   for (let i = 0; i < maxRamps * 6 && ramps.length < maxRamps; i++) {
     const t = rng(0.16, 0.86);
     if (gapBand && Math.abs(t - gapBand.start) < 0.1) continue;
-    if (onBridgeTight(t)) continue;
-    if (rampTs.some((rt) => Math.abs(rt - t) < 0.07)) continue;
-    ramps.push({ t, lateral: 0, length: rng(0.03, 0.05), rise: rng(2.4, 4), width: 0.6 });
-    rampTs.push(t);
+    if (onBridgeTight(t) || onFork(t)) continue;
+    if (cfg.shelf && t < cfg.shelf.tStart + 0.04) continue;
+    if (rampPts.some((rt) => Math.abs(rt.t - t) < 0.07)) continue;
+    ramps.push({ t, lateral: rampLat, length: rng(0.03, 0.05), rise: rng(2.6, 4.2), width: 0.6 });
+    rampPts.push({ t, lateral: rampLat });
   }
   for (let i = 0; i < irng(1, 2); i++) {
     const t = rng(0.18, 0.86);
@@ -284,7 +317,12 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     const t = 0.04 + (i / fruitCount) * 0.92;
     if (inChasm(t)) continue;
     let lateral: number;
-    if (cfg.hurdleLine) {
+    if (cfg.shelf && t > cfg.shelf.tStart) {
+      // The ideal line hugs the fast high lane; it eases toward centre at forks
+      // so you can hop back on if you fell off.
+      const atFork = cfg.shelf.forks.some((f) => t >= f.tStart && t <= f.tEnd);
+      lateral = atFork ? cfg.shelf.side * 0.2 : cfg.shelf.side * (0.5 + 0.12 * Math.sin(t * weaveFreq + weavePhase));
+    } else if (cfg.hurdleLine) {
       lateral = hlAt(t); // the fruit line runs right through the hurdles
     } else {
       // Keep the line near centre on narrow bridges so it doesn't lure you off.
@@ -296,15 +334,21 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   for (let i = 0; i < irng(7, 11); i++) {
     const t = rng(0.1, 0.9);
     if (inChasm(t) || onBridgeT(t)) continue;
-    // On a hurdle level, the few "food" sit on the clean line away from hurdles.
-    const lat = cfg.hurdleLine ? -Math.sign(hlAt(t) || 1) * rng(0.55, 0.8) : (chance(0.5) ? 1 : -1) * rng(0.55, 0.82);
+    let lat: number;
+    if (cfg.shelf && t > cfg.shelf.tStart) {
+      lat = cfg.shelf.side * rng(0.5, 0.8); // riches reward staying on the high lane
+    } else if (cfg.hurdleLine) {
+      lat = -Math.sign(hlAt(t) || 1) * rng(0.55, 0.8); // food on the clean line
+    } else {
+      lat = (chance(0.5) ? 1 : -1) * rng(0.55, 0.82);
+    }
     collectibles.push({ t, lateral: lat, tier: 'food' });
   }
-  for (const rt of rampTs) collectibles.push({ t: rt, lateral: 0, tier: 'coin', height: 2.3 });
+  for (const rp of rampPts) collectibles.push({ t: rp.t, lateral: rp.lateral, tier: 'coin', height: 2.3 });
   for (const branch of branches)
     collectibles.push({ t: (branch.start + branch.end) / 2, lateral: rng(0.6, 0.82), tier: 'coin' });
-  if (rampTs.length > 0) {
-    collectibles.push({ t: rampTs[0], lateral: 0, tier: 'envelope', height: 2.8 });
+  if (rampPts.length > 0) {
+    collectibles.push({ t: rampPts[0].t, lateral: rampPts[0].lateral, tier: 'envelope', height: 2.8 });
   } else if (branches.length > 0) {
     collectibles.push({ t: (branches[0].start + branches[0].end) / 2, lateral: -0.78, tier: 'envelope' });
   }
@@ -319,18 +363,15 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     if (approachBand && overlaps({ start: t, end: t }, approachBand, 0.01)) continue;
     if (onBridgeT(t)) continue; // keep bridges clear
     if (obsTs.some((ot) => Math.abs(ot - t) < 0.045)) continue;
-    obstacles.push({
-      t,
-      // Hurdles sit on the reward line; otherwise spread laterally.
-      lateral: cfg.hurdleLine ? hlAt(t) : rng(-cfg.obstacleSpread, cfg.obstacleSpread),
-      type: pick(cfg.obstacleTypes),
-    });
+    // On a high-lane course, keep obstacles on the low (slow) side so the fast
+    // line stays clean.
+    let lateral: number;
+    if (cfg.shelf) lateral = -cfg.shelf.side * rng(0.1, 0.7);
+    else if (cfg.hurdleLine) lateral = hlAt(t);
+    else lateral = rng(-cfg.obstacleSpread, cfg.obstacleSpread);
+    obstacles.push({ t, lateral, type: pick(cfg.obstacleTypes) });
     obsTs.push(t);
   }
-
-  // Decorative bridge spans the path passes under (visual variety).
-  const overpasses: number[] = [];
-  for (let k = 0; k < cfg.overpasses; k++) overpasses.push(0.3 + (k + 0.5) * (0.5 / Math.max(1, cfg.overpasses)));
 
   const parTime = Math.max(90, Math.min(280, Math.round((descentLen / 13) * 1.5)));
 
@@ -350,23 +391,24 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     bouncePads,
     collectibles: safeCollectibles,
     obstacles,
-    overpasses,
+    mounds: mounds.length ? mounds : undefined,
+    shelf: cfg.shelf ?? undefined,
     checkpointCount: Math.max(8, Math.round(DESC / 3)),
   };
 }
 
 // ---- The six courses (#3 is the hand-tuned Bamboo Descent) --------------
-
-const GRASS: SurfaceId[] = ['stone', 'gravel', 'mud', 'water'];
-const BROWN: SurfaceId[] = ['gravel', 'gravel', 'mud', 'mud', 'stone'];
-const STONE: SurfaceId[] = ['stone', 'stone', 'gravel'];
-const ICE: SurfaceId[] = ['ice', 'ice', 'ice', 'leaves'];
+// Palettes draw only from the three surfaces. grippy = the slow option (mud),
+// slippery = the fast option (ice); grass is the untouched default everywhere.
+const GRIPPY: SurfaceId[] = ['mud'];
+const SLIPPERY: SurfaceId[] = ['ice'];
 
 const base = {
   hurdleLine: false,
   iceBase: false,
   laneLow: null as SurfaceId | null,
-  overpasses: 0,
+  moundForks: false,
+  shelf: null as ShelfConfig | null,
 };
 
 const GENTLE_MEADOW = buildLevel({
@@ -381,10 +423,10 @@ const GENTLE_MEADOW = buildLevel({
   freqB: 4,
   baseHW: 9.5, // wide
   branches: 3, // different tracks down
-  grippy: GRASS,
-  slippery: ['leaves'],
+  grippy: GRIPPY,
+  slippery: SLIPPERY,
   patchCount: [2, 3],
-  iceBias: 0.1,
+  iceBias: 0.25,
   cliffCount: [0, 1],
   rampCount: [1, 2],
   obstacleCount: [3, 5],
@@ -408,10 +450,10 @@ const HURDLE_RUN = buildLevel({
   freqB: 5,
   baseHW: 7,
   branches: 1,
-  grippy: BROWN,
-  slippery: ['leaves'],
+  grippy: GRIPPY,
+  slippery: SLIPPERY,
   patchCount: [3, 4],
-  iceBias: 0.05,
+  iceBias: 0.15,
   cliffCount: [0, 1],
   rampCount: [3, 4],
   obstacleCount: [12, 15], // lots of hurdles, on the reward line
@@ -429,25 +471,37 @@ const FROZEN_RUSH = buildLevel({
   id: 'frozen-rush',
   name: 'Frozen Rush',
   seed: 404,
-  desc: 36,
+  desc: 38,
   ampA: 16,
   freqA: 2.4,
   ampB: 8,
   freqB: 6,
   baseHW: 9.5, // wide, so there's room for a high & low line
-  branches: 1,
-  grippy: STONE,
-  slippery: ICE,
-  patchCount: [1, 2], // ice base covers most of it
-  iceBias: 0.9,
-  cliffCount: [1, 2],
-  rampCount: [1, 2],
-  obstacleCount: [4, 6],
+  branches: 0,
+  grippy: GRIPPY,
+  slippery: SLIPPERY,
+  patchCount: [0, 1], // ice base covers most of it
+  iceBias: 1,
+  cliffCount: [0, 1],
+  rampCount: [3, 4], // ski jumps up on the fast line
+  obstacleCount: [3, 5],
   obstacleTypes: ['rock', 'log'],
   obstacleSpread: 0.4,
-  iceBase: true, // frozen the whole way
-  laneLow: 'gravel', // a grippier, slower "low" lane on one side
-  gap: true,
+  iceBase: true, // frozen the whole way — the fast line is the ice high lane
+  // The high lane sits well above the slow mud floor: fall off and you're stuck
+  // down on the slow stuff until the next fork lets you climb back on.
+  shelf: {
+    side: 1,
+    height: 10,
+    innerLN: 0.2,
+    tStart: 0.12,
+    forks: [
+      { tStart: 0.3, tEnd: 0.36 },
+      { tStart: 0.52, tEnd: 0.58 },
+      { tStart: 0.74, tEnd: 0.8 },
+    ],
+  },
+  gap: false, // ski jumps instead of a chasm (keeps clear of the high lane)
   bridges: 0,
   gradeBase: 0.14,
   gradeSteep: 0.46, // steep & fast
@@ -458,22 +512,23 @@ const WINDING_WAY = buildLevel({
   id: 'winding-way',
   name: 'Winding Way',
   seed: 505,
-  desc: 54, // longer, so the extra curves stay makeable
-  ampA: 30,
-  freqA: 6.0, // much windier than the others
-  ampB: 13,
-  freqB: 10,
-  baseHW: 7.5,
-  branches: 3, // path forks
-  grippy: GRASS,
-  slippery: ['leaves'],
+  desc: 56, // longer, so the much tighter curves stay makeable
+  ampA: 28,
+  freqA: 4.6, // roughly double Bamboo Descent's curvature
+  ampB: 12,
+  freqB: 9,
+  baseHW: 8,
+  branches: 3, // widened sections become central-hill forks
+  grippy: GRIPPY,
+  slippery: SLIPPERY,
   patchCount: [3, 5],
-  iceBias: 0.2,
-  cliffCount: [1, 3],
+  iceBias: 0.3,
+  cliffCount: [1, 2],
   rampCount: [2, 3],
   obstacleCount: [5, 8],
   obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.4,
+  moundForks: true, // tall central hills split the path left/right
   gap: true,
   bridges: 0,
   gradeBase: 0.1,
@@ -487,13 +542,13 @@ const ICY_BRIDGES = buildLevel({
   seed: 606,
   desc: 46,
   ampA: 26,
-  freqA: 4.6, // windier
+  freqA: 4.6, // windy
   ampB: 12,
   freqB: 8,
   baseHW: 7,
   branches: 1, // a fork; the bridges add the other "different paths"
-  grippy: STONE,
-  slippery: ICE,
+  grippy: GRIPPY,
+  slippery: SLIPPERY,
   patchCount: [10, 12],
   iceBias: 0.95,
   cliffCount: [1, 2],
@@ -501,9 +556,8 @@ const ICY_BRIDGES = buildLevel({
   obstacleCount: [5, 8],
   obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.35,
-  overpasses: 2, // the path winds under a couple of bridges
   gap: true,
-  bridges: 6, // lots of narrow drops-both-sides crossings
+  bridges: 7, // lots of narrow drops-both-sides crossings
   gradeBase: 0.11,
   gradeSteep: 0.34,
 });
