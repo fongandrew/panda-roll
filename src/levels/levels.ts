@@ -366,11 +366,31 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     collectibles.push({ t: 0.115, lateral: 0, tier: 'coin' });
     collectibles.push({ t: 0.2, lateral: -0.45, tier: 'food' });
   }
+  // Each central-hill fork: a standout reward perched on top of the ridge (it
+  // auto-sits on the peak via surfaceHeight, so it's only reachable by charging
+  // straight over — the first ridge is worth the most), and a full mix of fruit
+  // + a coin down BOTH side-lanes so neither fork path is a dead end.
+  for (let mi = 0; mi < mounds.length; mi++) {
+    const m = mounds[mi];
+    const mid = (m.tStart + m.tEnd) / 2;
+    collectibles.push({ t: mid, lateral: 0, tier: mi === 0 ? 'envelope' : 'coin' });
+    for (const side of [-1, 1] as const) {
+      for (let i = 0; i < 3; i++) {
+        const t = m.tStart + 0.025 + (i / 3) * (m.tEnd - m.tStart - 0.05);
+        collectibles.push({ t, lateral: side * 0.72, tier: 'fruit' });
+      }
+      collectibles.push({ t: mid, lateral: side * 0.74, tier: 'coin' });
+    }
+  }
   // A sparse trail on the slow low lane too, so it's not empty — just far less
-  // rewarding than committing to the high line.
+  // rewarding than committing to the high line. Spans the shelf's own range
+  // (so a short shelf segment doesn't fling collectibles past the finish).
   if (cfg.shelf) {
-    for (let i = 0; i < 9; i++) {
-      const t = cfg.shelf.tStart + 0.06 + (i / 9) * 0.74;
+    const sEnd = cfg.shelf.tEnd ?? 0.86;
+    const span = sEnd - cfg.shelf.tStart;
+    const n = Math.max(2, Math.round(span / 0.08));
+    for (let i = 0; i < n; i++) {
+      const t = cfg.shelf.tStart + 0.04 + (i / n) * Math.max(0, span - 0.08);
       collectibles.push({ t, lateral: -cfg.shelf.side * rng(0.4, 0.6), tier: 'fruit' });
     }
   }
@@ -435,6 +455,13 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       { t: 0.27, lateral: -0.3, type: 'rock' },
     ];
     obstacles.push(...opener);
+  }
+
+  // Give each fork's two side-lanes an obstacle as well, so committing to a path
+  // means weaving, not just coasting past the ridge.
+  for (const m of mounds) {
+    obstacles.push({ t: m.tStart + 0.03, lateral: -0.72, type: 'rock' });
+    obstacles.push({ t: m.tEnd - 0.03, lateral: 0.72, type: 'log' });
   }
 
   // Drop one obstacle in the lull between consecutive bridges, alternating
