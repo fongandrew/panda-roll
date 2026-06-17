@@ -114,8 +114,8 @@ const collectibles: CollectiblePlacement[] = [
   { t: 0.31, lateral: 0.0, tier: 'coin', height: 2.2 }, // over the first ramp
   { t: 0.6, lateral: 0.85, tier: 'coin' }, // outer lane of the branch
   { t: 0.64, lateral: 0.85, tier: 'coin' },
-  { t: 0.83, lateral: 0.0, tier: 'coin', height: 2.4 }, // over the big ramp
   // Red envelope jackpots — worth going out of your way for, but reachable.
+  // (The big ramp at 0.83 carries just the envelope — no coin stacked on it.)
   { t: 0.24, lateral: 0.85, tier: 'envelope' }, // near the cliff edge
   { t: 0.83, lateral: 0.0, tier: 'envelope', height: 3.0 }, // over the big ramp
 ];

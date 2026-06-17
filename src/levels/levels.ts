@@ -355,17 +355,18 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     }
     collectibles.push({ t, lateral, tier: 'fruit' });
   }
-  // Mound-fork courses get a couple of early landmark pickups (a coin + a
-  // snack) to draw you in; the rest of the opening density comes from the normal
-  // fruit line, kept on par with Bamboo Descent rather than piled higher.
+  // Mound-fork courses get a light early snack to draw you in; the rest of the
+  // opening density comes from the normal fruit line, kept on par with Bamboo
+  // Descent rather than piled higher. (Coins/envelopes are reserved for the
+  // earned spots — see the ridges below — not handed out at the easy start.)
   if (cfg.moundForks) {
-    collectibles.push({ t: 0.13, lateral: 0, tier: 'coin' });
-    collectibles.push({ t: 0.21, lateral: -0.4, tier: 'food' });
+    collectibles.push({ t: 0.16, lateral: 0, tier: 'food' });
   }
-  // Each central-hill fork: a standout reward perched on top of the ridge (it
-  // auto-sits on the peak via surfaceHeight, so it's only reachable by charging
-  // straight over — the first ridge is worth the most), and a full mix of fruit
-  // + a coin down BOTH side-lanes so neither fork path is a dead end.
+  // Each central-hill fork: a standout HIGH-reward perched on top of the ridge
+  // (it auto-sits on the peak via surfaceHeight, so it's only reachable by
+  // charging straight over — the first ridge is worth the most). The two easy
+  // side-lanes get a fruit-and-dumpling mix only — no coins/envelopes, since the
+  // ridge is where the risk/reward lives.
   for (let mi = 0; mi < mounds.length; mi++) {
     const m = mounds[mi];
     const mid = (m.tStart + m.tEnd) / 2;
@@ -375,7 +376,7 @@ export function buildLevel(cfg: LevelConfig): LevelData {
         const t = m.tStart + 0.025 + (i / 3) * (m.tEnd - m.tStart - 0.05);
         collectibles.push({ t, lateral: side * 0.72, tier: 'fruit' });
       }
-      collectibles.push({ t: mid, lateral: side * 0.74, tier: 'coin' });
+      collectibles.push({ t: mid, lateral: side * 0.74, tier: 'food' });
     }
   }
   // A sparse trail on the slow low lane too, so it's not empty — just far less
@@ -403,12 +404,21 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     }
     collectibles.push({ t, lateral: lat, tier: 'food' });
   }
-  for (const rp of rampPts) collectibles.push({ t: rp.t, lateral: rp.lateral, tier: 'coin', height: 2.3 });
-  for (const branch of branches)
-    collectibles.push({ t: (branch.start + branch.end) / 2, lateral: rng(0.6, 0.82), tier: 'coin' });
+  // Coins ride the ramp jumps (earned/risk) — but NOT the first ramp, which
+  // gets the jackpot envelope instead, so the two never stack on one spot.
+  rampPts.forEach((rp, i) => {
+    if (i === 0) return;
+    collectibles.push({ t: rp.t, lateral: rp.lateral, tier: 'coin', height: 2.3 });
+  });
+  // Branch (widened-section) coins only on courses WITHOUT central-hill forks —
+  // there the ridge tops already own the coin/envelope rewards.
+  if (!cfg.moundForks) {
+    for (const branch of branches)
+      collectibles.push({ t: (branch.start + branch.end) / 2, lateral: rng(0.6, 0.82), tier: 'coin' });
+  }
   if (rampPts.length > 0) {
     collectibles.push({ t: rampPts[0].t, lateral: rampPts[0].lateral, tier: 'envelope', height: 2.8 });
-  } else if (branches.length > 0) {
+  } else if (branches.length > 0 && !cfg.moundForks) {
     collectibles.push({ t: (branches[0].start + branches[0].end) / 2, lateral: -0.78, tier: 'envelope' });
   }
   // A little gauntlet just before the finish so the end isn't a quiet coast: a
