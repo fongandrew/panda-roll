@@ -806,15 +806,17 @@ export class World {
         });
       }
     }
-    // Dense bamboo growing along the crest of each central-hill fork, so the
-    // divider reads as a real wall of bamboo splitting the path left/right.
+    // Bamboo lines the crest of each central-hill fork so the divider reads as
+    // a wall of bamboo — but spaced out and set wide of the very centre, so a
+    // precise run straight down the ridge threads between them (and only a
+    // sloppy/crossing line mows them down, since each snap costs a little mood).
     for (const m of this.level.mounds ?? []) {
-      const steps = 14;
+      const steps = 6;
       for (let i = 0; i <= steps && bi < bambooCount; i++) {
         const pt = m.tStart + (m.tEnd - m.tStart) * (i / steps);
         const t = this.toSplineT(pt);
         const fr = this.spline.frameAt(t);
-        for (const ln of [-0.12, 0.12]) {
+        for (const ln of [-0.24, 0.24]) {
           if (bi >= bambooCount) break;
           const h = this.surfaceHeight(t, ln) + 2.4;
           const p = fr.pos
