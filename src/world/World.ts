@@ -980,27 +980,35 @@ export class World {
    */
   private buildStartApron(): void {
     const fr = this.spline.frameAt(0);
-    const back = fr.tangent.clone(); // tangent points forward (into the course)
-    back.y = 0;
-    if (back.lengthSq() < 1e-4) back.set(0, 0, 1);
-    back.normalize();
+    const forward = fr.tangent.clone(); // points into the course (increasing t)
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-4) forward.set(0, 0, -1);
+    forward.normalize();
+    const behind = forward.clone().negate(); // away from the course (camera side)
     const right = fr.right.clone();
     right.y = 0;
     right.normalize();
 
-    const halfW = fr.halfWidth * (BANK_OUTER + 5);
     const surfaceY = fr.pos.y;
-    const center = fr.pos.clone();
 
-    // A trapezoidal skirt. Its front edge runs FORWARD, tucked just under the
-    // track's leading rows (so there's no seam where the ribbon begins), then it
-    // slopes down and fans wider as it runs backward to merge into the valley.
-    const frontC = center.clone().addScaledVector(back, 40);
-    const nearL = frontC.clone().addScaledVector(right, -halfW).setY(surfaceY - 0.6);
-    const nearR = frontC.clone().addScaledVector(right, halfW).setY(surfaceY - 0.6);
-    const farC = center.clone().addScaledVector(back, -220);
-    const farL = farC.clone().addScaledVector(right, -halfW * 2.4).setY(surfaceY - 70);
-    const farR = farC.clone().addScaledVector(right, halfW * 2.4).setY(surfaceY - 70);
+    // Near edge follows the start cross-section EXACTLY (track + side hills), so
+    // it joins the ribbon with no seam. The skirt then runs only BACKWARD (never
+    // forward, where the descending track would poke through it) and drops away
+    // to merge into the valley.
+    const cols = 14;
+    const near: THREE.Vector3[] = [];
+    const far: THREE.Vector3[] = [];
+    const farBase = fr.pos.clone().addScaledVector(behind, 220);
+    for (let i = 0; i <= cols; i++) {
+      const ln = -BANK_OUTER + (2 * BANK_OUTER * i) / cols;
+      near.push(
+        fr.pos
+          .clone()
+          .addScaledVector(right, ln * fr.halfWidth)
+          .addScaledVector(fr.up, this.surfaceHeight(0, ln) - 0.1),
+      );
+      far.push(farBase.clone().addScaledVector(right, ln * 2.0 * fr.halfWidth).setY(surfaceY - 70));
+    }
 
     const positions: number[] = [];
     const colors: number[] = [];
@@ -1010,14 +1018,19 @@ export class World {
       positions.push(v.x, v.y, v.z);
       colors.push(c.r, c.g, c.b);
     };
-    push(nearL, green);
-    push(nearR, green);
-    push(farR, deep);
-    push(farL, deep);
+    const indices: number[] = [];
+    for (let i = 0; i < cols; i++) {
+      const b = positions.length / 3;
+      push(near[i], green);
+      push(near[i + 1], green);
+      push(far[i + 1], deep);
+      push(far[i], deep);
+      indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geom.setIndex([0, 1, 2, 0, 2, 3]);
+    geom.setIndex(indices);
     geom.computeVertexNormals();
     const mesh = new THREE.Mesh(
       geom,

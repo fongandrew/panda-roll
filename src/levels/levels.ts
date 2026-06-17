@@ -350,8 +350,8 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       const lateral = 0.42 * Math.sin(t * weaveFreq * 1.6 + weavePhase);
       collectibles.push({ t, lateral, tier: 'fruit' });
     }
-    collectibles.push({ t: 0.11, lateral: 0, tier: 'coin' });
-    collectibles.push({ t: 0.18, lateral: 0.3, tier: 'food' });
+    collectibles.push({ t: 0.115, lateral: 0, tier: 'coin' });
+    collectibles.push({ t: 0.2, lateral: -0.45, tier: 'food' });
   }
   // A sparse trail on the slow low lane too, so it's not empty — just far less
   // rewarding than committing to the high line.
@@ -401,6 +401,19 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     else lateral = rng(-cfg.obstacleSpread, cfg.obstacleSpread);
     obstacles.push({ t, lateral, type: pick(cfg.obstacleTypes) });
     obsTs.push(t);
+  }
+
+  // Mound-fork courses get a few near-centre obstacles in the opening run to
+  // weave around, so the start has something to do before the first fork.
+  if (cfg.moundForks) {
+    const opener: ObstaclePlacement[] = [
+      { t: 0.08, lateral: 0.0, type: 'rock' },
+      { t: 0.135, lateral: -0.32, type: 'log' },
+      { t: 0.17, lateral: 0.34, type: 'rock' },
+      { t: 0.225, lateral: 0.0, type: 'log' },
+      { t: 0.27, lateral: -0.3, type: 'rock' },
+    ];
+    obstacles.push(...opener);
   }
 
   const parTime = Math.max(90, Math.min(280, Math.round((descentLen / 13) * 1.5)));

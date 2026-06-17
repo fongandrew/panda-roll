@@ -38,8 +38,11 @@ export interface ControllerState {
 // Tuned gentle & kid-friendly: slower top speed, steering that stays responsive
 // even at speed, so 7-year-olds can keep it on the track.
 const MAX_SPEED = 28; // reference top speed for normalization & FX
-const MAX_STEER_SPEED = 30; // speed at which authority bottoms out
-const MIN_AUTHORITY = 0.34; // floor so steering still responds at speed
+// Steering stays responsive at any speed — going fast is hard because there's
+// less time to react before the next thing, NOT because the controls go numb.
+// The tiny falloff below just takes the edge off twitchiness at full tilt.
+const MAX_STEER_SPEED = 90; // speed at which authority bottoms out (very gentle)
+const MIN_AUTHORITY = 0.88; // floor so steering stays crisp even at top speed
 const BASE_AUTHORITY = 36; // lateral steering acceleration (between old & snappy)
 const AIR_CONTROL = 0.2; // minimal air steer nudge (§2)
 const BASE_TARGET_SPEED = 10; // pace target at the top of the hill
