@@ -355,16 +355,12 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     }
     collectibles.push({ t, lateral, tier: 'fruit' });
   }
-  // Mound-fork courses get a denser, livelier opening run (more fruit + an
-  // early coin & snack) so the first stretch isn't a quiet roll into the forks.
+  // Mound-fork courses get a couple of early landmark pickups (a coin + a
+  // snack) to draw you in; the rest of the opening density comes from the normal
+  // fruit line, kept on par with Bamboo Descent rather than piled higher.
   if (cfg.moundForks) {
-    for (let i = 0; i < 16; i++) {
-      const t = 0.05 + (i / 16) * 0.2; // 0.05 .. 0.25
-      const lateral = 0.42 * Math.sin(t * weaveFreq * 1.6 + weavePhase);
-      collectibles.push({ t, lateral, tier: 'fruit' });
-    }
-    collectibles.push({ t: 0.115, lateral: 0, tier: 'coin' });
-    collectibles.push({ t: 0.2, lateral: -0.45, tier: 'food' });
+    collectibles.push({ t: 0.13, lateral: 0, tier: 'coin' });
+    collectibles.push({ t: 0.21, lateral: -0.4, tier: 'food' });
   }
   // Each central-hill fork: a standout reward perched on top of the ridge (it
   // auto-sits on the peak via surfaceHeight, so it's only reachable by charging
