@@ -97,6 +97,8 @@ export interface LevelData {
   openEdges: OpenEdge[];
   /** Chasms to jump across. */
   gaps: Gap[];
+  /** Playable-t positions of decorative bridge spans the path passes under. */
+  overpasses?: number[];
   /** How high (world units) the grassy side hills rise at the track edge. */
   bankHeight: number;
   /**

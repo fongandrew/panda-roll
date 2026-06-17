@@ -56,6 +56,10 @@ export interface LevelConfig {
   obstacleCount: [number, number];
   obstacleTypes: ObstacleType[];
   obstacleSpread: number; // lateral spread (small = central hurdles)
+  hurdleLine: boolean; // align the collectible line with the hurdles
+  iceBase: boolean; // the whole track is ice (a few grippier patches over it)
+  laneLow: SurfaceId | null; // a grippier "low" lane on one side
+  overpasses: number; // decorative bridge spans the path passes under
   gap: boolean;
   bridges: number; // narrow sections with drops on BOTH sides
   gradeBase: number;
@@ -81,6 +85,12 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     cfg.ampA * Math.sin(p * Math.PI * cfg.freqA + phaseA) +
     cfg.ampB * Math.sin(p * Math.PI * cfg.freqB + phaseB);
 
+  // The "hurdle line": a gentle weave that both the hurdles and the dense
+  // collectible line follow, so the rewarding line goes through the hurdles
+  // while a clean line around them collects less.
+  const hlPhase = rng(0, Math.PI * 2);
+  const hlAt = (t: number): number => 0.5 * Math.sin(t * Math.PI * 2.4 + hlPhase);
+
   // Branch (widen) bands.
   const branches: Band[] = [];
   for (let k = 0; k < cfg.branches; k++) {
@@ -88,12 +98,12 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     const b: Band = { start, end: start + 0.12 };
     if (!branches.some((o) => overlaps(o, b, 0.04))) branches.push(b);
   }
-  // Narrow bridge bands (drops on both sides), spread through the middle.
+  // Narrow bridge bands (drops on both sides), spread across the course.
   const bridgeBands: Band[] = [];
   for (let k = 0; k < cfg.bridges; k++) {
-    const start = 0.25 + (k + 0.5) * (0.55 / Math.max(1, cfg.bridges)) + rng(-0.02, 0.02);
-    const b: Band = { start, end: start + 0.045 };
-    if (!bridgeBands.some((o) => overlaps(o, b, 0.05)) && !branches.some((o) => overlaps(o, b, 0.03))) {
+    const start = 0.18 + (k + 0.5) * (0.66 / Math.max(1, cfg.bridges)) + rng(-0.015, 0.015);
+    const b: Band = { start, end: start + 0.04 };
+    if (!bridgeBands.some((o) => overlaps(o, b, 0.04)) && !branches.some((o) => overlaps(o, b, 0.02))) {
       bridgeBands.push(b);
     }
   }
@@ -153,10 +163,14 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     cliffBands.push(b);
   }
 
-  // --- One optional chasm, placed on the straightest section -------------
+  // --- Base surfaces (full-track ice + a grippier "low" lane) ------------
   const gaps: Gap[] = [];
   const bouncePads: BouncePadPlacement[] = [];
   const surfaceZones: SurfaceZone[] = [];
+  if (cfg.iceBase) surfaceZones.push({ tStart: 0, tEnd: 1, surface: 'ice' });
+  if (cfg.laneLow) {
+    surfaceZones.push({ tStart: 0, tEnd: 1, lateralMin: -1, lateralMax: -0.25, surface: cfg.laneLow });
+  }
   let gapBand: Band | null = null;
   let approachBand: Band | null = null;
 
@@ -242,11 +256,13 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   const rampTs: number[] = [];
   const maxRamps = irng(cfg.rampCount[0], cfg.rampCount[1]);
   const nearBridge = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.04 && t < b.end + 0.04);
-  for (let i = 0; i < maxRamps * 4 && ramps.length < maxRamps; i++) {
+  // Ramps may sit between bridges (tighter avoidance) so there's room for jumps.
+  const onBridgeTight = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.018 && t < b.end + 0.018);
+  for (let i = 0; i < maxRamps * 6 && ramps.length < maxRamps; i++) {
     const t = rng(0.16, 0.86);
     if (gapBand && Math.abs(t - gapBand.start) < 0.1) continue;
-    if (nearBridge(t)) continue;
-    if (rampTs.some((rt) => Math.abs(rt - t) < 0.09)) continue;
+    if (onBridgeTight(t)) continue;
+    if (rampTs.some((rt) => Math.abs(rt - t) < 0.07)) continue;
     ramps.push({ t, lateral: 0, length: rng(0.03, 0.05), rise: rng(2.4, 4), width: 0.6 });
     rampTs.push(t);
   }
@@ -267,14 +283,22 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   for (let i = 0; i < fruitCount; i++) {
     const t = 0.04 + (i / fruitCount) * 0.92;
     if (inChasm(t)) continue;
-    // Keep the line near centre on narrow bridges so it doesn't lure you off.
-    const amp = onBridgeT(t) ? 0.2 : 0.55;
-    collectibles.push({ t, lateral: amp * Math.sin(t * weaveFreq + weavePhase), tier: 'fruit' });
+    let lateral: number;
+    if (cfg.hurdleLine) {
+      lateral = hlAt(t); // the fruit line runs right through the hurdles
+    } else {
+      // Keep the line near centre on narrow bridges so it doesn't lure you off.
+      const amp = onBridgeT(t) ? 0.2 : 0.55;
+      lateral = amp * Math.sin(t * weaveFreq + weavePhase);
+    }
+    collectibles.push({ t, lateral, tier: 'fruit' });
   }
   for (let i = 0; i < irng(7, 11); i++) {
     const t = rng(0.1, 0.9);
     if (inChasm(t) || onBridgeT(t)) continue;
-    collectibles.push({ t, lateral: (chance(0.5) ? 1 : -1) * rng(0.55, 0.82), tier: 'food' });
+    // On a hurdle level, the few "food" sit on the clean line away from hurdles.
+    const lat = cfg.hurdleLine ? -Math.sign(hlAt(t) || 1) * rng(0.55, 0.8) : (chance(0.5) ? 1 : -1) * rng(0.55, 0.82);
+    collectibles.push({ t, lateral: lat, tier: 'food' });
   }
   for (const rt of rampTs) collectibles.push({ t: rt, lateral: 0, tier: 'coin', height: 2.3 });
   for (const branch of branches)
@@ -297,11 +321,16 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     if (obsTs.some((ot) => Math.abs(ot - t) < 0.045)) continue;
     obstacles.push({
       t,
-      lateral: rng(-cfg.obstacleSpread, cfg.obstacleSpread),
+      // Hurdles sit on the reward line; otherwise spread laterally.
+      lateral: cfg.hurdleLine ? hlAt(t) : rng(-cfg.obstacleSpread, cfg.obstacleSpread),
       type: pick(cfg.obstacleTypes),
     });
     obsTs.push(t);
   }
+
+  // Decorative bridge spans the path passes under (visual variety).
+  const overpasses: number[] = [];
+  for (let k = 0; k < cfg.overpasses; k++) overpasses.push(0.3 + (k + 0.5) * (0.5 / Math.max(1, cfg.overpasses)));
 
   const parTime = Math.max(90, Math.min(280, Math.round((descentLen / 13) * 1.5)));
 
@@ -321,6 +350,7 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     bouncePads,
     collectibles: safeCollectibles,
     obstacles,
+    overpasses,
     checkpointCount: Math.max(8, Math.round(DESC / 3)),
   };
 }
@@ -332,7 +362,15 @@ const BROWN: SurfaceId[] = ['gravel', 'gravel', 'mud', 'mud', 'stone'];
 const STONE: SurfaceId[] = ['stone', 'stone', 'gravel'];
 const ICE: SurfaceId[] = ['ice', 'ice', 'ice', 'leaves'];
 
+const base = {
+  hurdleLine: false,
+  iceBase: false,
+  laneLow: null as SurfaceId | null,
+  overpasses: 0,
+};
+
 const GENTLE_MEADOW = buildLevel({
+  ...base,
   id: 'gentle-meadow',
   name: 'Gentle Meadow',
   seed: 101,
@@ -342,7 +380,7 @@ const GENTLE_MEADOW = buildLevel({
   ampB: 3,
   freqB: 4,
   baseHW: 9.5, // wide
-  branches: 2, // different tracks down
+  branches: 3, // different tracks down
   grippy: GRASS,
   slippery: ['leaves'],
   patchCount: [2, 3],
@@ -359,6 +397,7 @@ const GENTLE_MEADOW = buildLevel({
 });
 
 const HURDLE_RUN = buildLevel({
+  ...base,
   id: 'hurdle-run',
   name: 'Hurdle Run',
   seed: 202,
@@ -375,9 +414,10 @@ const HURDLE_RUN = buildLevel({
   iceBias: 0.05,
   cliffCount: [0, 1],
   rampCount: [3, 4],
-  obstacleCount: [11, 14], // lots of hurdles
+  obstacleCount: [12, 15], // lots of hurdles, on the reward line
   obstacleTypes: ['fence', 'fence', 'log'],
-  obstacleSpread: 0.25, // central hurdles to jump
+  obstacleSpread: 0.25,
+  hurdleLine: true, // fruit line runs through the hurdles
   gap: false,
   bridges: 0,
   gradeBase: 0.1,
@@ -385,6 +425,7 @@ const HURDLE_RUN = buildLevel({
 });
 
 const FROZEN_RUSH = buildLevel({
+  ...base,
   id: 'frozen-rush',
   name: 'Frozen Rush',
   seed: 404,
@@ -393,40 +434,43 @@ const FROZEN_RUSH = buildLevel({
   freqA: 2.4,
   ampB: 8,
   freqB: 6,
-  baseHW: 7.5,
+  baseHW: 9.5, // wide, so there's room for a high & low line
   branches: 1,
   grippy: STONE,
   slippery: ICE,
-  patchCount: [6, 8],
-  iceBias: 0.88, // lots of ice
+  patchCount: [1, 2], // ice base covers most of it
+  iceBias: 0.9,
   cliffCount: [1, 2],
   rampCount: [1, 2],
   obstacleCount: [4, 6],
   obstacleTypes: ['rock', 'log'],
   obstacleSpread: 0.4,
+  iceBase: true, // frozen the whole way
+  laneLow: 'gravel', // a grippier, slower "low" lane on one side
   gap: true,
   bridges: 0,
-  gradeBase: 0.13,
-  gradeSteep: 0.42, // steep & fast
+  gradeBase: 0.14,
+  gradeSteep: 0.46, // steep & fast
 });
 
 const WINDING_WAY = buildLevel({
+  ...base,
   id: 'winding-way',
   name: 'Winding Way',
   seed: 505,
-  desc: 40,
-  ampA: 28,
-  freqA: 3.4, // very winding
-  ampB: 12,
-  freqB: 7,
-  baseHW: 7,
-  branches: 1,
+  desc: 54, // longer, so the extra curves stay makeable
+  ampA: 30,
+  freqA: 6.0, // much windier than the others
+  ampB: 13,
+  freqB: 10,
+  baseHW: 7.5,
+  branches: 3, // path forks
   grippy: GRASS,
   slippery: ['leaves'],
   patchCount: [3, 5],
   iceBias: 0.2,
   cliffCount: [1, 3],
-  rampCount: [1, 2],
+  rampCount: [2, 3],
   obstacleCount: [5, 8],
   obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.4,
@@ -437,27 +481,29 @@ const WINDING_WAY = buildLevel({
 });
 
 const ICY_BRIDGES = buildLevel({
+  ...base,
   id: 'icy-bridges',
   name: 'Icy Bridges',
   seed: 606,
-  desc: 40,
-  ampA: 24,
-  freqA: 3.0,
-  ampB: 11,
-  freqB: 6.5,
-  baseHW: 6.8,
-  branches: 1,
+  desc: 46,
+  ampA: 26,
+  freqA: 4.6, // windier
+  ampB: 12,
+  freqB: 8,
+  baseHW: 7,
+  branches: 1, // a fork; the bridges add the other "different paths"
   grippy: STONE,
   slippery: ICE,
-  patchCount: [6, 8],
-  iceBias: 0.82,
+  patchCount: [10, 12],
+  iceBias: 0.95,
   cliffCount: [1, 2],
-  rampCount: [1, 2],
-  obstacleCount: [4, 6],
-  obstacleTypes: ['rock', 'log'],
+  rampCount: [3, 4], // more jumps
+  obstacleCount: [5, 8],
+  obstacleTypes: ['rock', 'log', 'fence'],
   obstacleSpread: 0.35,
+  overpasses: 2, // the path winds under a couple of bridges
   gap: true,
-  bridges: 3, // narrow drops-both-sides crossings
+  bridges: 6, // lots of narrow drops-both-sides crossings
   gradeBase: 0.11,
   gradeSteep: 0.34,
 });

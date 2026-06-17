@@ -99,7 +99,37 @@ export class World {
     this.buildCollectibles();
     this.buildScenery();
     this.buildGaps();
+    this.buildOverpasses();
     this.buildStartFinish();
+  }
+
+  /** Decorative bridge spans the path passes under (no collider). */
+  private buildOverpasses(): void {
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x8a6b46, roughness: 0.85 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.8 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x9a9488, roughness: 0.95, flatShading: true });
+    for (const pt of this.level.overpasses ?? []) {
+      const fr = this.spline.frameAt(this.toSplineT(pt));
+      const hw = fr.halfWidth;
+      const span = hw * 2 + 10;
+      const clear = 8.5; // height of the underside above the track
+      const quat = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(fr.right, fr.up, fr.tangent),
+      );
+      const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.quaternion.copy(quat);
+        m.position.copy(fr.pos.clone().addScaledVector(fr.right, x).addScaledVector(fr.up, y));
+        m.castShadow = true;
+        this.group.add(m);
+      };
+      add(new THREE.BoxGeometry(span, 1.0, 6), deckMat, 0, clear); // deck
+      add(new THREE.BoxGeometry(span, 0.9, 0.5), railMat, 0, clear + 0.9); // rail
+      // Pillars down each side.
+      for (const sx of [-1, 1]) {
+        add(new THREE.BoxGeometry(1.4, clear + 6, 1.4), pillarMat, sx * (hw + 3), (clear - 6) / 2);
+      }
+    }
   }
 
   /** Playable t (0..1, start..finish) -> spline arc-length t. */
