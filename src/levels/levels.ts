@@ -237,18 +237,22 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   const placedBands: Band[] = approachBand ? [approachBand] : [];
   for (let i = 0; i < maxPatches * 4 && placedBands.length < maxPatches + (approachBand ? 1 : 0); i++) {
     const start = rng(0.1, 0.84);
-    const band: Band = { start, end: start + rng(0.05, 0.09) };
+    const allowSlippery = clearOfChasm({ start, end: start }, 0.04) && cfg.slippery.length > 0;
+    const isIce = allowSlippery && chance(cfg.iceBias);
+    // Mud patches are short little blobs; ice can stretch out a bit longer.
+    const band: Band = { start, end: start + (isIce ? rng(0.05, 0.09) : rng(0.03, 0.05)) };
     if (placedBands.some((bb) => overlaps(bb, band, 0.02))) continue;
-    const allowSlippery = clearOfChasm(band, 0.04) && cfg.slippery.length > 0;
-    const surface = allowSlippery && chance(cfg.iceBias) ? pick(cfg.slippery) : pick(cfg.grippy);
-    // Slow (mud) patches only ever cover one half of the track, so there's
-    // always a clear line to steer around them — slowing down should be a
-    // choice, not a tax. Fast (ice) patches can span the whole width.
+    // Never lay mud across a branch/fork — those carry the side coin lines.
+    if (!isIce && branches.some((br) => overlaps(br, band, 0.02))) continue;
+    const surface = isIce ? pick(cfg.slippery) : pick(cfg.grippy);
+    // Slow (mud) patches sit off to ONE side and never touch the centre, so a
+    // clean central line always weaves around them — slowing down is a choice,
+    // not a tax. Fast (ice) patches can span the whole width.
     let lateralMin: number | undefined;
     let lateralMax: number | undefined;
     if (surface === 'mud') {
-      if (chance(0.5)) { lateralMin = 0.0; lateralMax = 1; }
-      else { lateralMin = -1; lateralMax = 0.0; }
+      if (chance(0.5)) { lateralMin = 0.2; lateralMax = 1; }
+      else { lateralMin = -1; lateralMax = -0.2; }
     }
     surfaceZones.push({ tStart: band.start, tEnd: band.end, surface, lateralMin, lateralMax });
     placedBands.push(band);
@@ -337,6 +341,17 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       lateral = amp * Math.sin(t * weaveFreq + weavePhase);
     }
     collectibles.push({ t, lateral, tier: 'fruit' });
+  }
+  // Mound-fork courses get a denser, livelier opening run (more fruit + an
+  // early coin & snack) so the first stretch isn't a quiet roll into the forks.
+  if (cfg.moundForks) {
+    for (let i = 0; i < 16; i++) {
+      const t = 0.05 + (i / 16) * 0.2; // 0.05 .. 0.25
+      const lateral = 0.42 * Math.sin(t * weaveFreq * 1.6 + weavePhase);
+      collectibles.push({ t, lateral, tier: 'fruit' });
+    }
+    collectibles.push({ t: 0.11, lateral: 0, tier: 'coin' });
+    collectibles.push({ t: 0.18, lateral: 0.3, tier: 'food' });
   }
   // A sparse trail on the slow low lane too, so it's not empty — just far less
   // rewarding than committing to the high line.
@@ -537,8 +552,8 @@ const WINDING_WAY = buildLevel({
   branches: 3, // widened sections become central-hill forks
   grippy: GRIPPY,
   slippery: SLIPPERY,
-  patchCount: [4, 6],
-  iceBias: 0.4,
+  patchCount: [3, 5],
+  iceBias: 0.55, // lean toward the fun fast ice over slow mud
   cliffCount: [1, 2],
   rampCount: [3, 4],
   obstacleCount: [7, 10],
@@ -549,8 +564,8 @@ const WINDING_WAY = buildLevel({
   // chasm on so curvy a line tends to fling you off on the landing.
   gap: false,
   bridges: 0,
-  gradeBase: 0.1,
-  gradeSteep: 0.32,
+  gradeBase: 0.22, // steep & quick right out of the gate so the start has pace
+  gradeSteep: 0.16,
 });
 
 const ICY_BRIDGES = buildLevel({

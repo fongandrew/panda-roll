@@ -897,27 +897,18 @@ export class World {
     this.group.add(valley);
   }
 
-  /** Rock cliff faces walling each chasm slot, with a river at the bottom. */
+  /** Simple dark walls + a flat black floor for each chasm slot. Kept narrow
+   * (aligned to the floor cut) so the bounce-jump clears it as before. */
   private buildGaps(): void {
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x5b5048,
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x2b2b30,
       roughness: 1,
       flatShading: true,
       side: THREE.DoubleSide,
     });
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x3f7fb0,
-      transparent: true,
-      opacity: 0.85,
-      roughness: 0.25,
-    });
-    const DEPTH = 24; // how deep the chasm cuts below the lip
-    const WATER = 8; // river sits this far below the lip
-    // Walls reach a touch WIDER than the floor cut and stand a small rock rim
-    // proud of the lip, so the curtain always tucks under / overlaps the intact
-    // floor and no sliver of sky shows at the chasm edges from any angle.
-    const W = GAP_HALF_NORM + 0.08;
-    const RIM = 0.7;
+    const floorMat = new THREE.MeshBasicMaterial({ color: 0x05060a, side: THREE.DoubleSide });
+    const DEPTH = 14; // how deep the chasm cuts below the lip
+    const W = GAP_HALF_NORM; // walls align with the cut floor edge
 
     for (const g of this.level.gaps) {
       const positions: number[] = [];
@@ -929,7 +920,7 @@ export class World {
       };
 
       // Sample the floor top profile across the slot at the near (A) and far (B)
-      // edges so the wall tops meet the track floor exactly.
+      // edges so the wall tops meet the track floor.
       const cols = 8;
       const edgeTops = (t: number): THREE.Vector3[] => {
         const fr = this.spline.frameAt(t);
@@ -940,17 +931,14 @@ export class World {
             fr.pos
               .clone()
               .addScaledVector(fr.right, ln * fr.halfWidth)
-              .addScaledVector(fr.up, this.surfaceHeight(t, ln) + RIM),
+              .addScaledVector(fr.up, this.surfaceHeight(t, ln)),
           );
         }
         return pts;
       };
-      // Pull the wall curtains a touch OUTSIDE the cut so each one tucks under
-      // the intact floor at its cross-section — that hides the wall's top edge
-      // and stops the thin sliver of sky that otherwise shows at the near lip
-      // (the floor is tessellated in discrete rows that don't land exactly on
-      // the gap boundary).
-      const MARGIN = 0.012;
+      // A hair inside the cut so the curtain tucks just under the intact floor
+      // (hides the wall's top edge) without poking out into a visible frame.
+      const MARGIN = 0.003;
       const gs = this.toSplineT(g.tStart) - MARGIN;
       const ge = this.toSplineT(g.tEnd) + MARGIN;
       const topA = edgeTops(gs);
@@ -965,29 +953,22 @@ export class World {
       // Side walls connecting near to far at each slot edge.
       addQuad(topB[0], topA[0], drop(topA[0]), drop(topB[0]));
       addQuad(topA[cols], topB[cols], drop(topB[cols]), drop(topA[cols]));
-      // Bottom.
-      addQuad(drop(topA[0]), drop(topA[cols]), drop(topB[cols]), drop(topB[0]));
 
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geom.setIndex(indices);
       geom.computeVertexNormals();
-      this.group.add(new THREE.Mesh(geom, rockMat));
+      this.group.add(new THREE.Mesh(geom, wallMat));
 
-      // River surface partway down the slot.
-      const frA = this.spline.frameAt(gs);
-      const frB = this.spline.frameAt(ge);
-      const w0 = frA.pos.clone().addScaledVector(frA.right, -W * frA.halfWidth).setY(frA.pos.y - WATER);
-      const w1 = frA.pos.clone().addScaledVector(frA.right, W * frA.halfWidth).setY(frA.pos.y - WATER);
-      const w2 = frB.pos.clone().addScaledVector(frB.right, W * frB.halfWidth).setY(frB.pos.y - WATER);
-      const w3 = frB.pos.clone().addScaledVector(frB.right, -W * frB.halfWidth).setY(frB.pos.y - WATER);
-      const wpos: number[] = [];
-      for (const v of [w0, w1, w2, w3]) wpos.push(v.x, v.y, v.z);
-      const wgeom = new THREE.BufferGeometry();
-      wgeom.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
-      wgeom.setIndex([0, 1, 2, 0, 2, 3]);
-      wgeom.computeVertexNormals();
-      this.group.add(new THREE.Mesh(wgeom, waterMat));
+      // Flat black floor at the bottom of the slot.
+      const fpos: number[] = [];
+      for (const v of [drop(topA[0]), drop(topA[cols]), drop(topB[cols]), drop(topB[0])]) {
+        fpos.push(v.x, v.y, v.z);
+      }
+      const fgeom = new THREE.BufferGeometry();
+      fgeom.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+      fgeom.setIndex([0, 1, 2, 0, 2, 3]);
+      this.group.add(new THREE.Mesh(fgeom, floorMat));
     }
   }
 
@@ -1011,13 +992,15 @@ export class World {
     const surfaceY = fr.pos.y;
     const center = fr.pos.clone();
 
-    // A trapezoidal skirt: flush with the surface at the start edge, sloping down
-    // and fanning wider as it runs backward, so it merges into the valley.
-    const nearL = center.clone().addScaledVector(right, -halfW).setY(surfaceY - 0.4);
-    const nearR = center.clone().addScaledVector(right, halfW).setY(surfaceY - 0.4);
-    const farC = center.clone().addScaledVector(back, -200);
-    const farL = farC.clone().addScaledVector(right, -halfW * 2.2).setY(surfaceY - 70);
-    const farR = farC.clone().addScaledVector(right, halfW * 2.2).setY(surfaceY - 70);
+    // A trapezoidal skirt. Its front edge runs FORWARD, tucked just under the
+    // track's leading rows (so there's no seam where the ribbon begins), then it
+    // slopes down and fans wider as it runs backward to merge into the valley.
+    const frontC = center.clone().addScaledVector(back, 40);
+    const nearL = frontC.clone().addScaledVector(right, -halfW).setY(surfaceY - 0.6);
+    const nearR = frontC.clone().addScaledVector(right, halfW).setY(surfaceY - 0.6);
+    const farC = center.clone().addScaledVector(back, -220);
+    const farL = farC.clone().addScaledVector(right, -halfW * 2.4).setY(surfaceY - 70);
+    const farR = farC.clone().addScaledVector(right, halfW * 2.4).setY(surfaceY - 70);
 
     const positions: number[] = [];
     const colors: number[] = [];

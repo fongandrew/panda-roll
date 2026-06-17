@@ -140,8 +140,11 @@ export class Game {
 
     // Input.
     this.input = new InputManager(uiRoot);
+    // The pause button routes through the input layer's pause edge (fires once
+    // on pointerdown for mouse & touch alike). A separate `click` handler here
+    // would double-toggle — pause then immediately resume — so it's intentionally
+    // absent.
     this.input.touch.setPauseButton(this.menus.pauseButton);
-    this.menus.pauseButton.addEventListener('click', () => this.togglePause());
     this.input.onDeviceChange = (d) => this.onDeviceChange(d);
     // On touch devices, default the active device to touch so the on-screen
     // controls appear during play (otherwise they'd stay hidden until a touch

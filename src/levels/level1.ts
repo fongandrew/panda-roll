@@ -143,12 +143,15 @@ export const LEVEL_1: LevelData = {
   finishControlIndex: DESC,
   openEdges,
   gaps: [GAP],
-  // Three surfaces only: grass (default), ice (fast/slippery), mud (slow).
+  // Three surfaces only: grass (default), ice (fast/slippery), mud (slow). Mud
+  // sits off to one side as a little blob you weave around — never across the
+  // centre line, so the coin/fruit line is always avoidable. Ice (the fun, fast
+  // surface) can span the whole width.
   surfaceZones: [
-    { tStart: 0.26, tEnd: 0.33, surface: 'mud' }, // slow patch
+    { tStart: 0.27, tEnd: 0.31, surface: 'mud', lateralMin: 0.25, lateralMax: 1 }, // right-side blob
     { tStart: 0.66, tEnd: 0.72, surface: 'ice' }, // risky fast corner
     { tStart: 0.74, tEnd: 0.82, surface: 'ice' }, // slippery switchback
-    { tStart: 0.86, tEnd: 0.9, surface: 'mud' },
+    { tStart: 0.87, tEnd: 0.9, surface: 'mud', lateralMin: -1, lateralMax: -0.25 },
   ],
   ramps: [
     { t: 0.31, lateral: 0.0, length: 0.03, rise: 2.6, width: 0.5 },
