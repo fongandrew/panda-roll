@@ -363,6 +363,36 @@ body {
   color: var(--ink);
 }
 
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+}
+
+.level-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 18px;
+  min-width: 0;
+}
+
+.level-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 15px;
+  flex: 0 0 auto;
+}
+
 .btn:hover {
   filter: brightness(1.08);
 }

@@ -1,15 +1,11 @@
 import type { SurfaceMaterial } from '../world/Surfaces';
 
 // Fully synthesized audio (§9). Avoids binary assets and starts on a user
-// gesture (§8). A speed-driven rolling rumble doubles as a surface readability
-// cue; pickups rise in pitch with the combo.
+// gesture (§8). Discrete SFX only — no continuous ambient bed.
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
-  private rumbleGain!: GainNode;
-  private rumbleFilter!: BiquadFilterNode;
-  private rumbleSrc!: AudioBufferSourceNode;
   enabled = true;
   private started = false;
 
@@ -24,22 +20,6 @@ export class AudioEngine {
     this.master = this.ctx.createGain();
     this.master.gain.value = this.enabled ? 0.8 : 0;
     this.master.connect(this.ctx.destination);
-
-    // Looping white-noise rumble, shaped by a lowpass whose cutoff & gain track speed.
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    this.rumbleSrc = this.ctx.createBufferSource();
-    this.rumbleSrc.buffer = buffer;
-    this.rumbleSrc.loop = true;
-    this.rumbleFilter = this.ctx.createBiquadFilter();
-    this.rumbleFilter.type = 'lowpass';
-    this.rumbleFilter.frequency.value = 300;
-    this.rumbleGain = this.ctx.createGain();
-    this.rumbleGain.gain.value = 0;
-    this.rumbleSrc.connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.master);
-    this.rumbleSrc.start();
-
     this.started = true;
   }
 
@@ -48,19 +28,9 @@ export class AudioEngine {
     if (this.master) this.master.gain.value = on ? 0.8 : 0;
   }
 
-  /** speed01: 0..1 normalized speed; grounded gates the rumble off in air. */
-  updateRumble(speed01: number, grounded: boolean, surface: SurfaceMaterial): void {
-    if (!this.ctx) return;
-    const target = grounded ? 0.06 + speed01 * 0.32 : 0.0;
-    const cutoff = 200 + speed01 * 1400;
-    // Per-surface character.
-    let q = 0.7;
-    if (surface.sfx === 'ice') q = 4; // hiss
-    else if (surface.sfx === 'gravel') q = 8; // rattle
-    else if (surface.sfx === 'mud') q = 0.3; // muffled squelch
-    this.rumbleGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
-    this.rumbleFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.1);
-    this.rumbleFilter.Q.setTargetAtTime(q, this.ctx.currentTime, 0.1);
+  /** No-op: the continuous rolling/wind bed was removed. */
+  updateRumble(_speed01: number, _grounded: boolean, _surface: SurfaceMaterial): void {
+    /* intentionally silent */
   }
 
   private blip(freq: number, dur: number, type: OscillatorType = 'sine', gain = 0.3): void {

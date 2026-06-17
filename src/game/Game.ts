@@ -17,8 +17,7 @@ import { HUD } from '../ui/HUD';
 import { Menus } from '../ui/Menus';
 import { PandaViewer } from '../ui/PandaViewer';
 import { OrientationGate } from '../ui/OrientationGate';
-import { LEVEL_1 } from '../levels/level1';
-import { generateLevel } from '../levels/generate';
+import { LEVELS } from '../levels/levels';
 import { clamp } from '../util/math';
 import type { CollectibleTier, LevelData } from '../levels/types';
 
@@ -54,7 +53,7 @@ export class Game {
   private sun!: THREE.DirectionalLight;
 
   private state: GameState = 'title';
-  private currentLevel: LevelData = LEVEL_1;
+  private currentLevel: LevelData = LEVELS[2]; // Bamboo Descent by default
   private controllerEvents!: ControllerEvents;
   private runTime = 0;
   private acc = 0;
@@ -125,19 +124,19 @@ export class Game {
     // UI.
     this.gate = new OrientationGate(uiRoot);
     this.hud = new HUD(uiRoot);
-    this.menus = new Menus(uiRoot, {
-      onStart: () => {
-        if (this.currentLevel !== LEVEL_1) this.loadLevel(LEVEL_1);
-        this.startRun();
+    this.menus = new Menus(
+      uiRoot,
+      LEVELS.map((l) => l.name),
+      {
+        onStartLevel: (i) => {
+          if (LEVELS[i] !== this.currentLevel) this.loadLevel(LEVELS[i]);
+          this.startRun();
+        },
+        onResume: () => this.resume(),
+        onRestart: () => this.startRun(),
+        onQuit: () => this.quitToTitle(),
       },
-      onRandom: () => {
-        this.loadLevel(generateLevel());
-        this.startRun();
-      },
-      onResume: () => this.resume(),
-      onRestart: () => this.startRun(),
-      onQuit: () => this.quitToTitle(),
-    });
+    );
 
     // Input.
     this.input = new InputManager(uiRoot);

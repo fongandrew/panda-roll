@@ -13,13 +13,13 @@ const FEED: Record<CollectibleTier, number> = {
 };
 
 export class Mood {
-  /** Smoothed, displayed value. */
-  value = 0.5;
-  private target = 0.5;
+  /** Smoothed, displayed value. Starts empty and fills as you do well. */
+  value = 0;
+  private target = 0;
 
   reset(): void {
-    this.value = 0.5;
-    this.target = 0.5;
+    this.value = 0;
+    this.target = 0;
   }
 
   feed(tier: CollectibleTier): void {

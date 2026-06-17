@@ -2,8 +2,7 @@ import type { ScoreBreakdown } from '../scoring/Scoring';
 import { moodLabel } from './pandaFace';
 
 export interface MenuCallbacks {
-  onStart: () => void;
-  onRandom: () => void;
+  onStartLevel: (index: number) => void;
   onResume: () => void;
   onRestart: () => void;
   onQuit: () => void;
@@ -20,7 +19,7 @@ export class Menus {
   private results: HTMLElement;
   private breakdownEl: HTMLElement;
 
-  constructor(parent: HTMLElement, private cb: MenuCallbacks) {
+  constructor(parent: HTMLElement, private levelNames: string[], private cb: MenuCallbacks) {
     this.root = document.createElement('div');
     this.root.style.position = 'absolute';
     this.root.style.inset = '0';
@@ -47,17 +46,20 @@ export class Menus {
       <div class="menu-inner">
         <div class="panda-viewer-mount" id="title-panda"></div>
         <h1>Panda Roll</h1>
-        <p>A panda rolls down a winding hill. <b>Steer</b> through the curves and
-        <b>jump</b> over trouble. Speed earns points but fights your steering — find
-        the perfect line and ride it clean. <span class="hint">(drag the panda!)</span></p>
-        <p class="hint">Keyboard: A/D or ← → to steer · Space to jump · Esc to pause<br/>
-        Touch: drag anywhere to steer · tap to jump · pause top-center</p>
-        <button class="btn" id="title-start">Tap to Start</button>
-        <button class="btn secondary" id="title-random">🎲 Random Level</button>
+        <p class="hint">Steer through the curves and jump over trouble — pick a course.
+        (drag the panda!)<br/>
+        Keyboard: A/D · Space · Esc &nbsp;·&nbsp; Touch: drag to steer · tap to jump</p>
+        <div class="level-list" id="level-list"></div>
       </div>
     `;
-    (el.querySelector('#title-start') as HTMLElement).addEventListener('click', () => this.cb.onStart());
-    (el.querySelector('#title-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
+    const list = el.querySelector('#level-list') as HTMLElement;
+    this.levelNames.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.className = i === 0 ? 'btn level-btn' : 'btn secondary level-btn';
+      b.innerHTML = `<span class="level-num">${i + 1}</span><span>${name}</span>`;
+      b.addEventListener('click', () => this.cb.onStartLevel(i));
+      list.appendChild(b);
+    });
     return el;
   }
 
@@ -87,13 +89,11 @@ export class Menus {
         <h2 id="result-heading">Finish!</h2>
         <div class="breakdown" id="result-breakdown"></div>
         <button class="btn" id="result-retry">Retry</button>
-        <button class="btn secondary" id="result-random">🎲 Random Level</button>
-        <button class="btn secondary" id="result-quit">Quit to Menu</button>
+        <button class="btn secondary" id="result-levels">Choose Level</button>
       </div>
     `;
     (el.querySelector('#result-retry') as HTMLElement).addEventListener('click', () => this.cb.onRestart());
-    (el.querySelector('#result-random') as HTMLElement).addEventListener('click', () => this.cb.onRandom());
-    (el.querySelector('#result-quit') as HTMLElement).addEventListener('click', () => this.cb.onQuit());
+    (el.querySelector('#result-levels') as HTMLElement).addEventListener('click', () => this.cb.onQuit());
     return el;
   }
 

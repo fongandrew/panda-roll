@@ -96,19 +96,19 @@ changes. `levels/level1.ts` is the v1 course (one winding ~30s valley descent
 with side hills, a boost-lane vs. collectible-line **branch**, two open-cliff
 fall spots, and one chasm to jump).
 
-### Random levels
+### The six courses
 
-The title and results screens have a **🎲 Random Level** button.
-`levels/generate.ts` procedurally builds a `LevelData` from a seed. Each pick a
-**theme** (Bamboo Forest / Frozen Pass / Rocky Gorge / Speedway / Muddy Meadow)
-that biases the surface palette and feature density, on top of widely-varied
-geometry. Guard rails distilled from playtesting keep every output sound: a
-tapered descent +
-flat run-out, bounded curvature, mostly-grass surfaces (never low-grip on a jump
-approach), at most one short chasm placed on the straightest nearby section with
-a boost approach + a full row of bounce pads (and falling in always respawns you
-across — never a soft-lock), sparse short cliffs, and collectibles/obstacles kept
-off the chasm. Swapping levels rebuilds the Rapier world and the runner.
+The title screen lets you pick from **six distinct courses** (`levels/levels.ts`):
+Gentle Meadow (wide, straight, branching tracks), Hurdle Run (straight + lots of
+jumps), Bamboo Descent (the original hand-tuned course), Frozen Rush (fast & icy),
+Winding Way (very curvy), and Icy Bridges (curvy + narrow bridges with drops on
+both sides + icy patches). Each is produced by a parametrized `buildLevel(config)`
+with a fixed seed (so it's consistent), reusing the guard rails distilled from
+playtesting: a tapered descent + flat run-out, bounded curvature, never a low-grip
+surface on a jump approach, chasms only on the straightest nearby section with a
+boost approach + a full row of bounce pads (and falling in always respawns you
+across — never a soft-lock), and collectibles kept off chasms. Swapping levels
+rebuilds the Rapier world and the runner.
 
 ## Tuning knobs
 
