@@ -3,7 +3,7 @@ import { damp } from '../util/math';
 
 export const BALL_RADIUS = 0.7;
 
-export type Expression = 'neutral' | 'content' | 'scream' | 'dazed';
+export type Expression = 'neutral' | 'content' | 'party' | 'scream' | 'dazed';
 
 /**
  * The panda ball (§9 feel): a chubby panda curled into a roll. The body
@@ -21,6 +21,7 @@ export class Panda {
   private eyeR: THREE.Mesh;
   private mouth: THREE.Mesh;
   private frown: THREE.Mesh;
+  private partyHat = new THREE.Group();
   private basePupilX = BALL_RADIUS * 0.33;
 
   private squash = new THREE.Vector3(1, 1, 1);
@@ -86,6 +87,32 @@ export class Panda {
       blob(head, black, sx * R * 0.34, R * 0.4, -R * 0.06, R * 0.25, R * 0.25, R * 0.21);
       blob(head, pad, sx * R * 0.34, R * 0.4, R * 0.08, R * 0.13, R * 0.13, R * 0.08);
     }
+
+    // Party hat (shown only when the panda is "over the moon").
+    const coneGeo = new THREE.ConeGeometry(R * 0.3, R * 0.62, 18);
+    const cone = new THREE.Mesh(
+      coneGeo,
+      new THREE.MeshStandardMaterial({ color: 0xff5da2, roughness: 0.5, emissive: 0x3a0d22 }),
+    );
+    cone.position.set(0, R * 0.58, 0);
+    // Candy stripes around the cone.
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(R * (0.22 - i * 0.06), R * 0.03, 8, 18),
+        new THREE.MeshStandardMaterial({ color: 0xffe14d, roughness: 0.4 }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, R * (0.38 + i * 0.2), 0);
+      this.partyHat.add(ring);
+    }
+    const pom = new THREE.Mesh(
+      new THREE.SphereGeometry(R * 0.09, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0x6df0ff, roughness: 0.3, emissive: 0x0a3a44 }),
+    );
+    pom.position.set(0, R * 0.9, 0);
+    this.partyHat.add(cone, pom);
+    this.partyHat.visible = false;
+    head.add(this.partyHat);
 
     // Four limbs on the belly — front paws (hands) high on the front-sides,
     // hind feet low at the bottom, kept well apart so arms & legs don't merge.
@@ -164,6 +191,7 @@ export class Panda {
     const sad = e === 'dazed';
     this.mouth.visible = !sad; // smile
     this.frown.visible = sad; // frown only when sad/dazed
+    this.partyHat.visible = e === 'party';
   }
 
   /** Drive the tumbling body from the physics ball rotation (face leads forward). */
@@ -189,6 +217,9 @@ export class Panda {
     } else if (this.expression === 'content') {
       pupilScale = 1;
       mouthOpen = 0.95; // a nice full smile
+    } else if (this.expression === 'party') {
+      pupilScale = 1.25;
+      mouthOpen = 1.35; // big excited grin
     }
     if (this.dazeTime > 0) {
       // Spinning daze: wobble the pupils.

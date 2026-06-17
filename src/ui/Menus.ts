@@ -51,7 +51,7 @@ export class Menus {
         <b>jump</b> over trouble. Speed earns points but fights your steering — find
         the perfect line and ride it clean. <span class="hint">(drag the panda!)</span></p>
         <p class="hint">Keyboard: A/D or ← → to steer · Space to jump · Esc to pause<br/>
-        Touch: drag lower-left to steer · tap JUMP · pause top-center</p>
+        Touch: drag anywhere to steer · tap to jump · pause top-center</p>
         <button class="btn" id="title-start">Tap to Start</button>
         <button class="btn secondary" id="title-random">🎲 Random Level</button>
       </div>

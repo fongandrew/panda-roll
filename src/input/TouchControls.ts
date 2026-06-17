@@ -1,9 +1,10 @@
 import { InputSettings } from './Settings';
 
-// On-screen touch controls (§8): virtual steer stick (lower-left), single-tap
-// jump (lower-right), pause (top corner). Multi-touch via pointer ids so steer
-// and jump work simultaneously. Laid out clear of safe areas (CSS).
-
+// On-screen touch controls (§8). Redesigned to be hand-agnostic and forgiving:
+// the WHOLE screen is a drag surface — touch anywhere and slide left/right to
+// steer (relative to where you touched, like an anywhere-joystick), and TAP
+// anywhere to jump. While holding to steer, a second finger tapping also jumps.
+// Less sensitive than a fixed stick (larger travel for full deflection).
 export class TouchControls {
   steer = 0;
   jumpEdge = false;
@@ -11,83 +12,97 @@ export class TouchControls {
   active = false;
 
   private root: HTMLElement;
-  private stickBase: HTMLElement;
-  private stickKnob: HTMLElement;
-  private stickPointer: number | null = null;
-  private stickOrigin = { x: 0, y: 0 };
+  private base: HTMLElement;
+  private knob: HTMLElement;
+
+  private steerId: number | null = null;
+  private startX = 0;
+  private startY = 0;
+  private startT = 0;
+  private moved = 0;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
-    this.root.className = 'touch-controls';
+    this.root.className = 'touch-surface';
     this.root.innerHTML = `
-      <div class="touch-stick" id="touch-stick">
-        <div class="touch-stick-base"></div>
-        <div class="touch-stick-knob"></div>
-      </div>
-      <button class="touch-btn touch-jump" id="touch-jump" aria-label="Jump">JUMP</button>
+      <div class="touch-stick-base"></div>
+      <div class="touch-stick-knob"></div>
+      <div class="touch-hint">drag to steer · tap to jump</div>
     `;
     parent.appendChild(this.root);
+    this.base = this.root.querySelector('.touch-stick-base') as HTMLElement;
+    this.knob = this.root.querySelector('.touch-stick-knob') as HTMLElement;
 
-    const stickZone = this.root.querySelector('#touch-stick') as HTMLElement;
-    this.stickBase = this.root.querySelector('.touch-stick-base') as HTMLElement;
-    this.stickKnob = this.root.querySelector('.touch-stick-knob') as HTMLElement;
-    const jumpBtn = this.root.querySelector('#touch-jump') as HTMLElement;
-
-    stickZone.addEventListener('pointerdown', this.onStickDown);
-    window.addEventListener('pointermove', this.onStickMove);
-    window.addEventListener('pointerup', this.onStickUp);
-    window.addEventListener('pointercancel', this.onStickUp);
-
-    jumpBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.jumpEdge = true;
-      this.active = true;
-    });
+    // pointerdown only on the surface (so taps on the pause button, which sits
+    // above it, don't also register as a jump). Move/up on window to keep
+    // tracking when the finger leaves the surface.
+    this.root.addEventListener('pointerdown', this.onDown);
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('pointercancel', this.onUp);
   }
 
-  private onStickDown = (e: PointerEvent) => {
-    if (this.stickPointer !== null) return;
+  private onDown = (e: PointerEvent) => {
     e.preventDefault();
-    this.stickPointer = e.pointerId;
-    this.stickOrigin = { x: e.clientX, y: e.clientY };
-    this.stickBase.style.left = `${e.clientX}px`;
-    this.stickBase.style.top = `${e.clientY}px`;
-    this.stickKnob.style.left = `${e.clientX}px`;
-    this.stickKnob.style.top = `${e.clientY}px`;
-    this.stickBase.classList.add('active');
-    this.stickKnob.classList.add('active');
     this.active = true;
+    if (this.steerId === null) {
+      // First finger becomes the steering anchor.
+      this.steerId = e.pointerId;
+      this.startX = e.clientX;
+      this.startY = e.clientY;
+      this.startT = performance.now();
+      this.moved = 0;
+      this.base.style.left = `${e.clientX}px`;
+      this.base.style.top = `${e.clientY}px`;
+      this.knob.style.left = `${e.clientX}px`;
+      this.knob.style.top = `${e.clientY}px`;
+      this.base.classList.add('active');
+      this.knob.classList.add('active');
+    } else {
+      // A second finger while steering is a jump.
+      this.jumpEdge = true;
+    }
   };
 
-  private onStickMove = (e: PointerEvent) => {
-    if (e.pointerId !== this.stickPointer) return;
-    const dx = e.clientX - this.stickOrigin.x;
-    const dy = e.clientY - this.stickOrigin.y;
+  private onMove = (e: PointerEvent) => {
+    if (e.pointerId !== this.steerId) return;
+    const dx = e.clientX - this.startX;
+    const dy = e.clientY - this.startY;
+    this.moved = Math.max(this.moved, Math.hypot(dx, dy));
     const r = InputSettings.touchStickRadius;
     this.steer = Math.max(-1, Math.min(1, dx / r));
-    const clampedX = Math.max(-r, Math.min(r, dx));
-    const clampedY = Math.max(-r, Math.min(r, dy));
-    this.stickKnob.style.left = `${this.stickOrigin.x + clampedX}px`;
-    this.stickKnob.style.top = `${this.stickOrigin.y + clampedY}px`;
-    this.active = true;
+    const cx = Math.max(-r, Math.min(r, dx));
+    const cy = Math.max(-r, Math.min(r, dy));
+    this.knob.style.left = `${this.startX + cx}px`;
+    this.knob.style.top = `${this.startY + cy}px`;
   };
 
-  private onStickUp = (e: PointerEvent) => {
-    if (e.pointerId !== this.stickPointer) return;
-    this.stickPointer = null;
+  private onUp = (e: PointerEvent) => {
+    if (e.pointerId !== this.steerId) return;
+    // A quick touch that barely moved is a tap -> jump.
+    if (performance.now() - this.startT < 250 && this.moved < 18) this.jumpEdge = true;
+    this.steerId = null;
     this.steer = 0;
-    this.stickBase.classList.remove('active');
-    this.stickKnob.classList.remove('active');
+    this.base.classList.remove('active');
+    this.knob.classList.remove('active');
   };
 
-  setPauseButton(btn: HTMLElement) {
+  /** Pause button lives above the surface; tapping it must not also jump. */
+  setPauseButton(btn: HTMLElement): void {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       this.pauseEdge = true;
     });
   }
 
-  setVisible(v: boolean) {
+  setVisible(v: boolean): void {
     this.root.style.display = v ? 'block' : 'none';
+    if (!v) {
+      this.steerId = null;
+      this.steer = 0;
+      this.base.classList.remove('active');
+      this.knob.classList.remove('active');
+    }
   }
 }

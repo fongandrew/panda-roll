@@ -276,7 +276,7 @@ export class Game {
     this.input.touch.setVisible(touch && this.state === 'playing');
     if (this.state === 'playing') {
       this.hud.setPrompt(
-        touch ? 'Drag (lower-left) to steer · tap JUMP' : 'A/D steer · Space jump · Esc pause',
+        touch ? 'Drag anywhere to steer · tap to jump' : 'A/D steer · Space jump · Esc pause',
       );
     }
   }
@@ -326,9 +326,9 @@ export class Game {
     this.input.touch.setVisible(false);
     this.menus.showResults(breakdown, this.runTime, this.mood.value);
     const el = document.getElementById('result-panda');
-    // Only at the end do we show how the panda feels: happy / neutral / sad.
+    // Only at the end do we show how the panda feels: party / happy / neutral / sad.
     const m = this.mood.value;
-    const endExpression = m >= 0.6 ? 'content' : m <= 0.35 ? 'dazed' : 'neutral';
+    const endExpression = m >= 0.78 ? 'party' : m >= 0.6 ? 'content' : m <= 0.35 ? 'dazed' : 'neutral';
     if (el) this.pandaViewer.mount(el, endExpression);
   }
 

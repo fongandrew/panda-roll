@@ -6,8 +6,8 @@ export const InputSettings = {
   steerSensitivity: 1.0,
   /** Analog stick / virtual-stick dead-zone. */
   deadzone: 0.14,
-  /** Pixels of drag for full virtual-stick deflection (larger = less sensitive). */
-  touchStickRadius: 80,
+  /** Pixels of drag for full steer deflection (larger = less sensitive). */
+  touchStickRadius: 130,
   /** Mouse / right-stick camera nudge strength. */
   cameraSensitivity: 1.0,
 };
