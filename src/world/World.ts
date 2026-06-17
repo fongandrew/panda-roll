@@ -99,6 +99,7 @@ export class World {
     this.buildCollectibles();
     this.buildScenery();
     this.buildGaps();
+    this.buildStartApron();
     this.buildStartFinish();
   }
 
@@ -177,38 +178,54 @@ export class World {
     return h;
   }
 
-  /** A continuous raised "high lane" (the fast line) on one side. The inner edge
-   * toward centre is always a steep step, so once you're up there a slip toward
-   * the middle drops you off onto the slow low lane. The whole lane dips back
-   * down to ground level at each fork band (and ramps up from ground at its
-   * start), so the forks are the only places to climb on or hop back on. */
+  /** A raised "high lane" (the fast line) on one side, split into a few high
+   * segments by ground-level "fork" gaps. Each segment ramps UP gently at its
+   * entry (so getting on is smooth) and ends in a short, steep launch ledge that
+   * drops back to ground (so you sail off it) — and the ledges grow taller
+   * toward the finish for a bigger send. The inner edge toward centre is always
+   * a steep step, so a slip toward the middle drops you onto the low lane until
+   * the next fork gap lets you climb back on. */
   private shelfHeight(t: number, lateralNorm: number): number {
     const s = this.level.shelf;
     if (!s) return 0;
     if (Math.sign(lateralNorm) !== s.side) return 0;
     const pt = this.toPlayT(t);
-    if (pt < s.tStart || pt > 0.93) return 0;
+    const endT = 0.86;
+    if (pt < s.tStart || pt > endT) return 0;
+    // Inside a fork gap the lanes merge at ground level.
+    for (const f of s.forks) if (pt >= f.tStart && pt <= f.tEnd) return 0;
+
+    // Lateral profile: flat (low) until innerLN, then a steep step up.
     const a = Math.abs(lateralNorm);
-    // Lateral profile: flat (low) until innerLN, then a short steep step up to
-    // the full plateau height. One-column-wide, so it reads as a small cliff.
-    const edge = 0.15;
+    const edge = 0.2;
     let latF: number;
     if (a <= s.innerLN) latF = 0;
     else if (a >= s.innerLN + edge) latF = 1;
     else latF = smoothstep((a - s.innerLN) / edge);
-    // Longitudinal envelope: ramp up from ground at the start, then dip back to
-    // ground through each fork so the two lanes merge there.
-    let env = smoothstep(Math.min(1, (pt - s.tStart) / 0.04));
+    if (latF === 0) return 0;
+
+    // Find the high segment [segStart, segEnd] that pt sits in, and its index.
+    let segStart = s.tStart;
+    let segEnd = endT;
+    let segIndex = 0;
     for (const f of s.forks) {
-      if (pt < f.tStart || pt > f.tEnd) continue;
-      const mid = (f.tStart + f.tEnd) / 2;
-      const halfw = (f.tEnd - f.tStart) / 2 || 1;
-      const d = Math.min(1, Math.abs(pt - mid) / halfw); // 0 at centre, 1 at edges
-      env = Math.min(env, smoothstep(d)); // valley dipping to 0 at the fork centre
+      if (f.tEnd < pt) {
+        segStart = Math.max(segStart, f.tEnd);
+        segIndex++;
+      } else if (f.tStart > pt) {
+        segEnd = Math.min(segEnd, f.tStart);
+        break;
+      }
     }
-    // Taper out before the run-out so it doesn't leave a ledge at the finish.
-    if (pt > 0.86) env *= Math.max(0, 1 - (pt - 0.86) / 0.07);
-    return s.height * latF * Math.max(0, env);
+    const segs = s.forks.length + 1;
+    // Gentle climb in, then a short steep launch ledge at the end.
+    const rise = smoothstep(Math.min(1, (pt - segStart) / 0.08));
+    const dropLen = 0.02;
+    const drop = pt > segEnd - dropLen ? smoothstep((segEnd - pt) / dropLen) : 1;
+    const env = Math.min(rise, Math.max(0, drop));
+    // Ledges grow taller toward the finish for a bigger send off the end.
+    const h = s.height * (0.7 + (0.7 * segIndex) / Math.max(1, segs - 1));
+    return h * latF * env;
   }
 
   /** Total surface height at (t, lateralNorm): ramps + central mounds on the
@@ -896,7 +913,11 @@ export class World {
     });
     const DEPTH = 24; // how deep the chasm cuts below the lip
     const WATER = 8; // river sits this far below the lip
-    const W = GAP_HALF_NORM; // walls align with the cut floor edge
+    // Walls reach a touch WIDER than the floor cut and stand a small rock rim
+    // proud of the lip, so the curtain always tucks under / overlaps the intact
+    // floor and no sliver of sky shows at the chasm edges from any angle.
+    const W = GAP_HALF_NORM + 0.08;
+    const RIM = 0.7;
 
     for (const g of this.level.gaps) {
       const positions: number[] = [];
@@ -919,7 +940,7 @@ export class World {
             fr.pos
               .clone()
               .addScaledVector(fr.right, ln * fr.halfWidth)
-              .addScaledVector(fr.up, this.surfaceHeight(t, ln)),
+              .addScaledVector(fr.up, this.surfaceHeight(t, ln) + RIM),
           );
         }
         return pts;
@@ -929,7 +950,7 @@ export class World {
       // and stops the thin sliver of sky that otherwise shows at the near lip
       // (the floor is tessellated in discrete rows that don't land exactly on
       // the gap boundary).
-      const MARGIN = 0.006;
+      const MARGIN = 0.012;
       const gs = this.toSplineT(g.tStart) - MARGIN;
       const ge = this.toSplineT(g.tEnd) + MARGIN;
       const topA = edgeTops(gs);
@@ -968,6 +989,59 @@ export class World {
       wgeom.computeVertexNormals();
       this.group.add(new THREE.Mesh(wgeom, waterMat));
     }
+  }
+
+  /**
+   * A broad grassy apron behind the start line. Without it the track simply
+   * begins in mid-air and the chase cam (which sits behind the ball) sees empty
+   * sky under/around the start. The apron drapes down to the valley so the
+   * course reads as growing out of the hillside. Visual only.
+   */
+  private buildStartApron(): void {
+    const fr = this.spline.frameAt(0);
+    const back = fr.tangent.clone(); // tangent points forward (into the course)
+    back.y = 0;
+    if (back.lengthSq() < 1e-4) back.set(0, 0, 1);
+    back.normalize();
+    const right = fr.right.clone();
+    right.y = 0;
+    right.normalize();
+
+    const halfW = fr.halfWidth * (BANK_OUTER + 5);
+    const surfaceY = fr.pos.y;
+    const center = fr.pos.clone();
+
+    // A trapezoidal skirt: flush with the surface at the start edge, sloping down
+    // and fanning wider as it runs backward, so it merges into the valley.
+    const nearL = center.clone().addScaledVector(right, -halfW).setY(surfaceY - 0.4);
+    const nearR = center.clone().addScaledVector(right, halfW).setY(surfaceY - 0.4);
+    const farC = center.clone().addScaledVector(back, -200);
+    const farL = farC.clone().addScaledVector(right, -halfW * 2.2).setY(surfaceY - 70);
+    const farR = farC.clone().addScaledVector(right, halfW * 2.2).setY(surfaceY - 70);
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const green = new THREE.Color(0x5aa64f);
+    const deep = new THREE.Color(0x40793f);
+    const push = (v: THREE.Vector3, c: THREE.Color) => {
+      positions.push(v.x, v.y, v.z);
+      colors.push(c.r, c.g, c.b);
+    };
+    push(nearL, green);
+    push(nearR, green);
+    push(farR, deep);
+    push(farL, deep);
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geom.setIndex([0, 1, 2, 0, 2, 3]);
+    geom.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      geom,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
+    );
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   private gate(t: number, color: number, label: 'start' | 'finish'): void {

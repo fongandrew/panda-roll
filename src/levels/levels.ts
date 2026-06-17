@@ -184,20 +184,8 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   if (cfg.laneLow) {
     surfaceZones.push({ tStart: 0, tEnd: 1, lateralMin: -1, lateralMax: -0.25, surface: cfg.laneLow });
   }
-  // The raised "high lane" stays the fast ice base; the low ground beside it is
-  // slow mud, so the ideal (fast) line is the high lane and dropping off it
-  // dumps you onto the slow stuff until the next fork.
-  if (cfg.shelf) {
-    const s = cfg.shelf;
-    const cut = s.innerLN + 0.15;
-    surfaceZones.push({
-      tStart: s.tStart,
-      tEnd: 1,
-      lateralMin: s.side > 0 ? -1 : cut,
-      lateralMax: s.side > 0 ? cut : 1,
-      surface: 'mud',
-    });
-  }
+  // The high lane and the low ground beside it are both ice (frozen the whole
+  // way); the high lane is just the faster, more rewarding line.
   let gapBand: Band | null = null;
   let approachBand: Band | null = null;
 
@@ -253,7 +241,16 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     if (placedBands.some((bb) => overlaps(bb, band, 0.02))) continue;
     const allowSlippery = clearOfChasm(band, 0.04) && cfg.slippery.length > 0;
     const surface = allowSlippery && chance(cfg.iceBias) ? pick(cfg.slippery) : pick(cfg.grippy);
-    surfaceZones.push({ tStart: band.start, tEnd: band.end, surface });
+    // Slow (mud) patches only ever cover one half of the track, so there's
+    // always a clear line to steer around them — slowing down should be a
+    // choice, not a tax. Fast (ice) patches can span the whole width.
+    let lateralMin: number | undefined;
+    let lateralMax: number | undefined;
+    if (surface === 'mud') {
+      if (chance(0.5)) { lateralMin = 0.0; lateralMax = 1; }
+      else { lateralMin = -1; lateralMax = 0.0; }
+    }
+    surfaceZones.push({ tStart: band.start, tEnd: band.end, surface, lateralMin, lateralMax });
     placedBands.push(band);
   }
 
@@ -262,6 +259,9 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   if (cfg.moundForks) {
     for (const branch of branches) {
       if (!clearOfChasm(branch, 0.03)) continue;
+      // Keep the central ridge well clear of the finish so the final centre coin
+      // (and the run-out) stay easy to reach.
+      if (branch.start > 0.74) continue;
       mounds.push({ tStart: branch.start, tEnd: branch.end });
     }
   }
@@ -288,13 +288,20 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   const nearBridge = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.04 && t < b.end + 0.04);
   const onBridgeTight = (t: number): boolean => bridgeBands.some((b) => t > b.start - 0.018 && t < b.end + 0.018);
   const onFork = (t: number): boolean => !!cfg.shelf && cfg.shelf.forks.some((f) => t > f.tStart - 0.03 && t < f.tEnd + 0.03);
-  // With a high lane, the ski jumps live up on the fast line (off the forks).
-  const rampLat = cfg.shelf ? cfg.shelf.side * 0.55 : 0;
+  // With a high lane, ski jumps sit on the fast line right at each launch ledge
+  // (just before a fork), and grow toward the finish so the send gets bigger.
+  const rampLat = cfg.shelf ? cfg.shelf.side * 0.5 : 0;
+  if (cfg.shelf) {
+    cfg.shelf.forks.forEach((f, i) => {
+      ramps.push({ t: f.tStart - 0.02, lateral: rampLat, length: 0.045, rise: 2.8 + i * 1.1, width: 0.7 });
+      rampPts.push({ t: f.tStart - 0.02, lateral: rampLat });
+    });
+  }
   for (let i = 0; i < maxRamps * 6 && ramps.length < maxRamps; i++) {
+    if (cfg.shelf) break; // shelf courses use the fixed launch lips above
     const t = rng(0.16, 0.86);
     if (gapBand && Math.abs(t - gapBand.start) < 0.1) continue;
     if (onBridgeTight(t) || onFork(t)) continue;
-    if (cfg.shelf && t < cfg.shelf.tStart + 0.04) continue;
     if (rampPts.some((rt) => Math.abs(rt.t - t) < 0.07)) continue;
     ramps.push({ t, lateral: rampLat, length: rng(0.03, 0.05), rise: rng(2.6, 4.2), width: 0.6 });
     rampPts.push({ t, lateral: rampLat });
@@ -318,10 +325,10 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     if (inChasm(t)) continue;
     let lateral: number;
     if (cfg.shelf && t > cfg.shelf.tStart) {
-      // The ideal line hugs the fast high lane; it eases toward centre at forks
-      // so you can hop back on if you fell off.
+      // The ideal line runs down the centre of the fast high lane; at forks it
+      // eases toward the middle so you can hop back on if you fell off.
       const atFork = cfg.shelf.forks.some((f) => t >= f.tStart && t <= f.tEnd);
-      lateral = atFork ? cfg.shelf.side * 0.2 : cfg.shelf.side * (0.5 + 0.12 * Math.sin(t * weaveFreq + weavePhase));
+      lateral = atFork ? cfg.shelf.side * 0.15 : cfg.shelf.side * (0.45 + 0.08 * Math.sin(t * weaveFreq + weavePhase));
     } else if (cfg.hurdleLine) {
       lateral = hlAt(t); // the fruit line runs right through the hurdles
     } else {
@@ -330,6 +337,14 @@ export function buildLevel(cfg: LevelConfig): LevelData {
       lateral = amp * Math.sin(t * weaveFreq + weavePhase);
     }
     collectibles.push({ t, lateral, tier: 'fruit' });
+  }
+  // A sparse trail on the slow low lane too, so it's not empty — just far less
+  // rewarding than committing to the high line.
+  if (cfg.shelf) {
+    for (let i = 0; i < 9; i++) {
+      const t = cfg.shelf.tStart + 0.06 + (i / 9) * 0.74;
+      collectibles.push({ t, lateral: -cfg.shelf.side * rng(0.4, 0.6), tier: 'fruit' });
+    }
   }
   for (let i = 0; i < irng(7, 11); i++) {
     const t = rng(0.1, 0.9);
@@ -487,18 +502,19 @@ const FROZEN_RUSH = buildLevel({
   obstacleCount: [3, 5],
   obstacleTypes: ['rock', 'log'],
   obstacleSpread: 0.4,
-  iceBase: true, // frozen the whole way — the fast line is the ice high lane
-  // The high lane sits well above the slow mud floor: fall off and you're stuck
-  // down on the slow stuff until the next fork lets you climb back on.
+  iceBase: true, // frozen the whole way — both lanes are ice
+  // The high lane is the fast, rewarding line. It climbs gently then launches
+  // off a ledge into each wide fork gap (the gaps give room to swap lanes);
+  // slip toward centre and you drop to the low lane until the next gap.
   shelf: {
     side: 1,
-    height: 10,
-    innerLN: 0.2,
+    height: 6,
+    innerLN: 0.05,
     tStart: 0.12,
     forks: [
-      { tStart: 0.3, tEnd: 0.36 },
-      { tStart: 0.52, tEnd: 0.58 },
-      { tStart: 0.74, tEnd: 0.8 },
+      { tStart: 0.26, tEnd: 0.37 },
+      { tStart: 0.49, tEnd: 0.6 },
+      { tStart: 0.71, tEnd: 0.82 },
     ],
   },
   gap: false, // ski jumps instead of a chasm (keeps clear of the high lane)
@@ -512,24 +528,26 @@ const WINDING_WAY = buildLevel({
   id: 'winding-way',
   name: 'Winding Way',
   seed: 505,
-  desc: 56, // longer, so the much tighter curves stay makeable
-  ampA: 28,
-  freqA: 4.6, // roughly double Bamboo Descent's curvature
-  ampB: 12,
-  freqB: 9,
+  desc: 52, // long enough for the tight curves, short enough to stay lively
+  ampA: 27,
+  freqA: 5.0, // roughly double Bamboo Descent's curvature, busy from the start
+  ampB: 14,
+  freqB: 10,
   baseHW: 8,
   branches: 3, // widened sections become central-hill forks
   grippy: GRIPPY,
   slippery: SLIPPERY,
-  patchCount: [3, 5],
-  iceBias: 0.3,
+  patchCount: [4, 6],
+  iceBias: 0.4,
   cliffCount: [1, 2],
-  rampCount: [2, 3],
-  obstacleCount: [5, 8],
+  rampCount: [3, 4],
+  obstacleCount: [7, 10],
   obstacleTypes: ['rock', 'log', 'fence'],
-  obstacleSpread: 0.4,
+  obstacleSpread: 0.45,
   moundForks: true, // tall central hills split the path left/right
-  gap: true,
+  // No chasm: the curves + central-hill forks + ramps are the challenge, and a
+  // chasm on so curvy a line tends to fling you off on the landing.
+  gap: false,
   bridges: 0,
   gradeBase: 0.1,
   gradeSteep: 0.32,

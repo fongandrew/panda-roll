@@ -247,10 +247,12 @@ export class Game {
       }
     }
 
-    // Clamp above the local track surface.
+    // Clamp above the local track surface. Use the higher of the centerline
+    // surface and the ball itself, so on a raised "high lane" ridge the camera
+    // can't sink below the ledge (the spline projects to the low centerline).
     const proj = this.world.spline.project(camPos, this.camHint);
     this.camHint = proj.sampleIndex;
-    const minY = proj.surfacePoint.y + 3;
+    const minY = Math.max(proj.surfacePoint.y + 3, ballPos.y - 0.5);
     if (camPos.y < minY) camPos.y = minY;
   }
 
