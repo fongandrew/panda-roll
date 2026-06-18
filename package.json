@@ -6,8 +6,9 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prepare-sw.js dist",
     "preview": "vite preview --host",
+    "deploy": "npm run build && netlify deploy --prod --dir=dist --site=174c25c8-bdc4-4de7-9913-6d57a4e295f3",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

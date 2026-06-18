@@ -16,3 +16,15 @@ async function boot(): Promise<void> {
 }
 
 boot();
+
+// Offline support: register the service worker in production only. Skipped on
+// localhost so dev reloads always hit fresh bytes rather than the SW cache.
+if (
+  'serviceWorker' in navigator &&
+  location.hostname !== 'localhost' &&
+  location.hostname !== '127.0.0.1'
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
