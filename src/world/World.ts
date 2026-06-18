@@ -261,6 +261,13 @@ export class World {
     const grass = new THREE.Color(0x5fae54);
     const hillTop = new THREE.Color(0x3c7a3a);
     const cliff = new THREE.Color(0x6b5d4a);
+    // On snow courses the side hills bordering the track read as snow-covered
+    // banks (frosted near the edge, full snow up top) instead of green. The
+    // playable surface colours (grass/ice/mud) are left alone so the racing
+    // line stays legible.
+    const snowy = this.level.theme === 'snow';
+    const bankLow = snowy ? new THREE.Color(0xc4d6cb) : grass;
+    const bankHigh = snowy ? new THREE.Color(0xeef3f7) : hillTop;
 
     for (let s = 0; s < S; s++) {
       const t = s / (S - 1);
@@ -284,7 +291,7 @@ export class World {
         } else {
           const side: 'left' | 'right' = lateralNorm < 0 ? 'left' : 'right';
           const f = clamp((Math.abs(lateralNorm) - 1) / (BANK_OUTER - 1), 0, 1);
-          col = this.isOpenEdge(t, side) ? cliff.clone() : grass.clone().lerp(hillTop, f);
+          col = this.isOpenEdge(t, side) ? cliff.clone() : bankLow.clone().lerp(bankHigh, f);
         }
         colors.push(col.r, col.g, col.b);
       }
@@ -349,6 +356,7 @@ export class World {
     const grass = new THREE.Color(0x4f9a48);
     const rock = new THREE.Color(0x6f6256);
     const snow = new THREE.Color(0xeef2f6);
+    const snowy = this.level.theme === 'snow';
 
     const positions: number[] = [];
     const colors: number[] = [];
@@ -377,10 +385,13 @@ export class World {
           p.y = fr.pos.y + h;
           positions.push(p.x, p.y, p.z);
 
-          // Colour by relative height: green low, rock mid, snow on the peaks.
+          // Colour by relative height. Green courses: green low, rock mid, snow
+          // on the peaks. Snow courses: snow blankets the slopes, with bare rock
+          // showing through only on the lower, steeper faces toward the valley.
           const rel = h - innerH;
           let col: THREE.Color;
-          if (rel > 18) col = rock.clone().lerp(snow, Math.min(1, (rel - 18) / 30));
+          if (snowy) col = rock.clone().lerp(snow, clamp((rel + 22) / 34, 0, 1));
+          else if (rel > 18) col = rock.clone().lerp(snow, Math.min(1, (rel - 18) / 30));
           else if (rel > -6) col = grass.clone().lerp(rock, Math.min(1, (rel + 6) / 24));
           else col = grass.clone();
           colors.push(col.r, col.g, col.b);
@@ -755,6 +766,7 @@ export class World {
 
   private buildScenery(): void {
     const dummy = new THREE.Object3D();
+    const snowy = this.level.theme === 'snow';
 
     // Bamboo forest growing up the grassy side hills (skipped at open cliffs so
     // the fall spots read as gaps). Instanced for perf (§10). Stalks near the
@@ -853,7 +865,11 @@ export class World {
     // A few darker conifers up top for a wooded mountain feel.
     const treeCount = 130;
     const treeGeo = new THREE.ConeGeometry(2.2, 7, 7);
-    const treeMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 1, flatShading: true });
+    const treeMat = new THREE.MeshStandardMaterial({
+      color: snowy ? 0xb8ccc2 : 0x2f6b3a, // snow-flocked evergreens on snow courses
+      roughness: 1,
+      flatShading: true,
+    });
     const trees = new THREE.InstancedMesh(treeGeo, treeMat, treeCount);
     let ti = 0;
     for (let i = 0; i < treeCount * 2 && ti < treeCount; i++) {
@@ -884,8 +900,8 @@ export class World {
     const midZ = this.level.controlPoints[Math.floor(this.level.controlPoints.length / 2)].z;
     const valGeo = new THREE.PlaneGeometry(7000, 7000, 80, 80);
     const vpos = valGeo.attributes.position as THREE.BufferAttribute;
-    const low = new THREE.Color(0x3f7a44);
-    const high = new THREE.Color(0x66ab55);
+    const low = snowy ? new THREE.Color(0xcbd6dd) : new THREE.Color(0x3f7a44);
+    const high = snowy ? new THREE.Color(0xeef3f7) : new THREE.Color(0x66ab55);
     const vcol: number[] = [];
     for (let i = 0; i < vpos.count; i++) {
       const x = vpos.getX(i);
@@ -1029,8 +1045,11 @@ export class World {
 
     const positions: number[] = [];
     const colors: number[] = [];
-    const green = new THREE.Color(0x5aa64f);
-    const deep = new THREE.Color(0x40793f);
+    const snowy = this.level.theme === 'snow';
+    // Match the apron behind the start to the course theme so it doesn't read as
+    // a green patch against snowy banks.
+    const green = snowy ? new THREE.Color(0xdfe8ee) : new THREE.Color(0x5aa64f);
+    const deep = snowy ? new THREE.Color(0xb9c8d2) : new THREE.Color(0x40793f);
     const push = (v: THREE.Vector3, c: THREE.Color) => {
       positions.push(v.x, v.y, v.z);
       colors.push(c.r, c.g, c.b);

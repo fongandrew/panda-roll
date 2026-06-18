@@ -78,6 +78,12 @@ export interface LevelConfig {
   bridges: number; // narrow sections with drops on BOTH sides
   gradeBase: number;
   gradeSteep: number;
+  // >0 makes the descent step down in alternating steep pitches and flatter
+  // benches (a "mountain" face) instead of one uniform ramp; the number is how
+  // many steep/flat cycles span the descent.
+  benches: number;
+  // 'snow' frosts the banks, mountainsides, trees and valley (see LevelData).
+  theme?: 'green' | 'snow';
 }
 
 export function buildLevel(cfg: LevelConfig): LevelData {
@@ -95,6 +101,16 @@ export function buildLevel(cfg: LevelConfig): LevelData {
 
   const phaseA = rng(0, Math.PI * 2);
   const phaseB = rng(0, Math.PI * 2);
+  // Mountain courses step down in alternating steep pitches and flatter benches
+  // rather than one uniform ramp, so the eye gets a reference for how steep each
+  // pitch is (a long even slope reads deceptively flat from above). A full-period
+  // sine keeps the mean grade ~1, so net descent — and the overall pull of
+  // gravity — is unchanged; it just redistributes where the drop happens. The
+  // multiplier bottoms out at 0.2 (never inverts to uphill), so it's always
+  // downhill, just steeper-then-gentler.
+  const benchPhase = rng(0, Math.PI * 2);
+  const benchAt = (p: number): number =>
+    cfg.benches > 0 ? 1 + 0.8 * Math.sin(p * Math.PI * 2 * cfg.benches + benchPhase) : 1;
   const xOf = (p: number): number =>
     cfg.ampA * Math.sin(p * Math.PI * cfg.freqA + phaseA) +
     cfg.ampB * Math.sin(p * Math.PI * cfg.freqB + phaseB);
@@ -151,7 +167,7 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     }
     const taper = p < 0.85 ? 1 : 1 - (p - 0.85) / 0.15;
     z -= dz;
-    y -= dz * (cfg.gradeBase + p * cfg.gradeSteep) * taper;
+    y -= dz * (cfg.gradeBase + p * cfg.gradeSteep) * taper * benchAt(p);
   }
   const last = controlPoints[DESC];
   const prev = controlPoints[DESC - 1];
@@ -511,6 +527,7 @@ export function buildLevel(cfg: LevelConfig): LevelData {
     halfWidths,
     banks,
     bankHeight: 9,
+    theme: cfg.theme,
     finishControlIndex: DESC,
     openEdges,
     gaps,
@@ -538,6 +555,8 @@ const base = {
   moundForks: false,
   shelf: null as ShelfConfig | null,
   endFlourish: false,
+  benches: 0, // smooth ramp by default; mountain courses override
+  theme: 'green' as 'green' | 'snow',
 };
 
 const GENTLE_MEADOW = buildLevel({
@@ -636,6 +655,8 @@ const FROZEN_RUSH = buildLevel({
   bridges: 0,
   gradeBase: 0.14,
   gradeSteep: 0.46, // steep & fast
+  benches: 4, // alternating steep pitches & benches read as a mountain face
+  theme: 'snow',
 });
 
 const WINDING_WAY = buildLevel({
@@ -667,6 +688,8 @@ const WINDING_WAY = buildLevel({
   bridges: 0,
   gradeBase: 0.22, // steep & quick right out of the gate so the start has pace
   gradeSteep: 0.16,
+  benches: 5, // stepped mountain descent: steep drops between flatter shelves
+  theme: 'snow',
 });
 
 const ICY_BRIDGES = buildLevel({
@@ -707,6 +730,8 @@ const ICY_BRIDGES = buildLevel({
   bridges: 12, // many candidates; the fork & shelf zones thin them out
   gradeBase: 0.11,
   gradeSteep: 0.34,
+  benches: 5, // mountain face: steep pitches alternating with flatter benches
+  theme: 'snow',
 });
 
 /** The six selectable courses, in order. */

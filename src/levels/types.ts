@@ -112,6 +112,12 @@ export interface LevelData {
   /** How high (world units) the grassy side hills rise at the track edge. */
   bankHeight: number;
   /**
+   * Visual theme for the side terrain & scenery. 'snow' frosts the banks,
+   * mountainsides, trees and distant valley so the course reads as a snowy
+   * mountain; defaults to the green meadow/forest look.
+   */
+  theme?: 'green' | 'snow';
+  /**
    * Control-point index of the finish line. Control points beyond it form a
    * flat run-out plateau so the panda rolls out instead of off the edge.
    * Placements use playable t (0..1 = start..finish); the runner maps them onto
