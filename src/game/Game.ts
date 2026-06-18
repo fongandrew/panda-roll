@@ -280,7 +280,7 @@ export class Game {
     this.input.touch.setVisible(touch && this.state === 'playing');
     if (this.state === 'playing') {
       this.hud.setPrompt(
-        touch ? 'Drag anywhere to steer · tap to jump' : 'A/D steer · Space jump · Esc pause',
+        touch ? '◀ ▶ steer · tap to jump' : 'A/D steer · Space jump · Esc pause',
       );
     }
   }
