@@ -48,7 +48,7 @@ export class Menus {
         <h1>Panda Roll</h1>
         <p class="hint">Steer through the curves and jump over trouble — pick a course.
         (drag the panda!)<br/>
-        Keyboard: A/D · Space · Esc &nbsp;·&nbsp; Touch: drag to steer · tap to jump</p>
+        Keyboard: A/D · Space · Esc &nbsp;·&nbsp; Touch: ◀ ▶ steer · tap to jump</p>
         <div class="level-list" id="level-list"></div>
       </div>
     `;
