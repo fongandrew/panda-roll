@@ -71,6 +71,8 @@ export class PandaController {
   private wasGrounded = true;
   private airTime = 0;
   private lastSafeT = 0;
+  private lastRespawnT = -1;
+  private consecutiveFalls = 0;
   private lastSurfaceId = '';
   private finished = false;
 
@@ -120,6 +122,8 @@ export class PandaController {
     const p = start.pos.clone().addScaledVector(start.up, BALL_RADIUS + 0.2);
     this.teleport(p);
     this.lastSafeT = 0;
+    this.lastRespawnT = -1;
+    this.consecutiveFalls = 0;
     this.finished = false;
     this.respawnTimer = 0;
     this.obstacleCooldown = 0;
@@ -151,8 +155,17 @@ export class PandaController {
   }
 
   private respawn(): void {
+    // Count rapid repeats: falling again without progressing past the last
+    // respawn means that spot itself is the problem — retreat further back up
+    // the centerline each time instead of dropping on the same bad ledge.
+    if (this.lastRespawnT >= 0 && this.state.t <= this.lastRespawnT + 0.01) {
+      this.consecutiveFalls += 1;
+    } else {
+      this.consecutiveFalls = 0;
+    }
     // Centerline respawn (middle of the track); far side of any chasm fallen into.
-    const r = this.world.respawnFor(this.state.t, this.lastSafeT);
+    const r = this.world.respawnFor(this.state.t, this.lastSafeT, this.consecutiveFalls);
+    this.lastRespawnT = r.frame.t;
     this.teleport(r.pos);
     this.respawnTimer = RESPAWN_TIME;
     this.scoring.breakCombo();
@@ -353,9 +366,11 @@ export class PandaController {
       Math.abs(proj.lateralNorm) < 0.85 &&
       proj.height > -1.5 &&
       !respawning &&
-      !this.world.isOverGap(proj.t)
+      this.world.isSafeRespawnT(proj.t)
     ) {
-      // Remember the last solidly-centered, on-track progress to respawn at.
+      // Remember the last solidly-centered, on-track progress to respawn at —
+      // but never a narrow bridge (isSafeRespawnT), so we never pick a spot that
+      // would just slide us off again.
       this.lastSafeT = proj.t;
     }
 

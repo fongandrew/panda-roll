@@ -351,7 +351,10 @@ export class World {
    * for a seamless join. No collider (the track ribbon already blocks falling).
    */
   private buildFlanks(): void {
-    const S = 200;
+    // Match the track ribbon's longitudinal resolution so the shared inner edge
+    // tessellates identically and the join stays watertight (a coarser flank
+    // chorded across the ribbon's curve, opening seams on tight/steep sections).
+    const S = 480;
     const FC = 8; // columns per side, from BANK_OUTER out to FLANK_OUTER
     const grass = new THREE.Color(0x4f9a48);
     const rock = new THREE.Color(0x6f6256);
@@ -368,7 +371,9 @@ export class World {
       for (let s = 0; s < S; s++) {
         const t = s / (S - 1);
         const fr = this.spline.frameAt(t);
-        const innerH = this.bankHeight(t, sideSign * BANK_OUTER); // matches ribbon edge
+        // Match the ribbon's FULL outer-edge height (banks + any high-lane shelf),
+        // so the inner flank column lands exactly on the track's outer edge.
+        const innerH = this.surfaceHeight(t, sideSign * BANK_OUTER);
         for (let c = 0; c < FC; c++) {
           const f = c / (FC - 1); // 0 at the hill edge, 1 at the far flank
           const ln = BANK_OUTER + (FLANK_OUTER - BANK_OUTER) * f;
@@ -381,8 +386,13 @@ export class World {
           let h = innerH - d * 9 + rolling * Math.min(1, f * 1.5);
           // A distant rim rises back up to read as far peaks.
           if (f > 0.7) h += (f - 0.7) * 70;
-          const p = fr.pos.clone().addScaledVector(fr.right, sideSign * ln * fr.halfWidth);
-          p.y = fr.pos.y + h;
+          // Offset along the BANKED frame (right + up) exactly like the track
+          // ribbon's outer column, not by absolute Y — otherwise on banked or
+          // steep sections the inner edge drifts off the ribbon and tears a seam.
+          const p = fr.pos
+            .clone()
+            .addScaledVector(fr.right, sideSign * ln * fr.halfWidth)
+            .addScaledVector(fr.up, h);
           positions.push(p.x, p.y, p.z);
 
           // Colour by relative height. Green courses: green low, rock mid, snow
@@ -491,24 +501,69 @@ export class World {
   }
 
   /**
+   * True when a centered drop at (spline t) lands on solid, recoverable track:
+   * not over a chasm, and not on a narrow drops-on-both-sides bridge — on those
+   * a respawn tends to slide straight off again (no control during the respawn
+   * window), which is exactly what caused the infinite-fall loop.
+   */
+  isSafeRespawnT(t: number): boolean {
+    if (this.isOverGap(t)) return false;
+    const pt = this.toPlayT(t);
+    const PAD = 0.015;
+    for (const e of this.level.openEdges) {
+      if (e.side !== 'both') continue; // one-sided cliffs: a centered drop is fine
+      if (pt >= e.tStart - PAD && pt <= e.tEnd + PAD) return false;
+    }
+    return true;
+  }
+
+  /**
    * Where to drop the panda after a fall (§5). Always on the centerline (the
    * middle of the track, so you don't immediately fall off again). If the fall
    * happened at a chasm, respawn on the far side; otherwise at the last safe
-   * spot, never earlier than the last checkpoint passed.
+   * spot, never earlier than the last checkpoint passed. `backoff` retreats this
+   * by that many extra checkpoints — used when the panda falls repeatedly without
+   * progressing, so we move further back up the track to firmer ground.
    */
-  respawnFor(fallT: number, lastSafeT: number): { pos: THREE.Vector3; frame: Frame } {
-    let t = lastSafeT;
-    for (const c of this.checkpoints) {
-      if (c.t <= fallT + 1e-4) t = Math.max(t, c.t);
-      else break;
-    }
+  respawnFor(
+    fallT: number,
+    lastSafeT: number,
+    backoff = 0,
+  ): { pos: THREE.Vector3; frame: Frame } {
+    // Chasm fall: respawn on the designed far-side exit (always safe).
     for (const g of this.level.gaps) {
       const gs = this.toSplineT(g.tStart);
       const ge = this.toSplineT(g.tEnd);
       if (fallT >= gs - 0.02 && fallT <= ge + 0.08) {
-        t = this.toSplineT(g.exitT);
-        break;
+        const gt = clamp(this.toSplineT(g.exitT), 0, 1);
+        const fr = this.spline.frameAt(gt);
+        return { pos: fr.pos.clone().addScaledVector(fr.up, 1.6), frame: fr };
       }
+    }
+
+    // Latest checkpoint at/under the fall point (checkpoints are ascending in t).
+    let cpIdx = 0;
+    for (let i = 0; i < this.checkpoints.length; i++) {
+      if (this.checkpoints[i].t <= fallT + 1e-4) cpIdx = i;
+      else break;
+    }
+    // Repeated falls: retreat extra checkpoints up the centerline.
+    cpIdx = Math.max(0, cpIdx - backoff);
+    // Never come to rest on a chasm or a both-side bridge — walk back to a
+    // checkpoint that's actually safe to drop onto (checkpoint 0 is the start).
+    while (cpIdx > 0 && !this.isSafeRespawnT(this.checkpoints[cpIdx].t)) cpIdx--;
+    const cpT = this.checkpoints[cpIdx].t;
+
+    // Prefer the finer last-safe progress only when it's a genuine improvement
+    // and itself safe, and only when we're not deliberately backing off.
+    let t = cpT;
+    if (
+      backoff === 0 &&
+      lastSafeT > cpT &&
+      lastSafeT <= fallT + 1e-4 &&
+      this.isSafeRespawnT(lastSafeT)
+    ) {
+      t = lastSafeT;
     }
     t = clamp(t, 0, 1);
     const frame = this.spline.frameAt(t);

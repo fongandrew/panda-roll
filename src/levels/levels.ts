@@ -204,9 +204,12 @@ export function buildLevel(cfg: LevelConfig): LevelData {
   const gaps: Gap[] = [];
   const bouncePads: BouncePadPlacement[] = [];
   const surfaceZones: SurfaceZone[] = [];
-  if (cfg.iceBase) surfaceZones.push({ tStart: 0, tEnd: 1, surface: 'ice' });
+  // Base surfaces span past the finish (tEnd > 1) so the run-out plateau —
+  // which lives at playable t > 1 — stays ice instead of falling back to the
+  // default grass, which made the finish run-out read green on a frozen course.
+  if (cfg.iceBase) surfaceZones.push({ tStart: 0, tEnd: 2, surface: 'ice' });
   if (cfg.laneLow) {
-    surfaceZones.push({ tStart: 0, tEnd: 1, lateralMin: -1, lateralMax: -0.25, surface: cfg.laneLow });
+    surfaceZones.push({ tStart: 0, tEnd: 2, lateralMin: -1, lateralMax: -0.25, surface: cfg.laneLow });
   }
   // The high lane and the low ground beside it are both ice (frozen the whole
   // way); the high lane is just the faster, more rewarding line.
